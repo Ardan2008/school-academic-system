@@ -36,10 +36,11 @@ class InfoSiswa
             return collect();
         }
 
-        return $this->jadwalQuery($siswa)
-            ->where('hari', $hari)
-            ->orderBy('jam_mulai')
-            ->get();
+        return $this->urutkanJadwal(
+            $this->jadwalQuery($siswa)
+                ->where('hari', $hari)
+                ->get()
+        );
     }
 
     /**
@@ -51,13 +52,13 @@ class InfoSiswa
      */
     public function jadwalMingguan(User $siswa, ?string $hari = null): Collection
     {
-        $query = $this->jadwalQuery($siswa)->orderBy('jam_mulai');
+        $query = $this->jadwalQuery($siswa);
 
         if ($hari !== null && in_array($hari, JadwalPelajaran::HARI, true)) {
             $query->where('hari', $hari);
         }
 
-        $jadwal = $query->get()->groupBy('hari');
+        $jadwal = $this->urutkanJadwal($query->get())->groupBy('hari');
 
         return collect(JadwalPelajaran::HARI)
             ->mapWithKeys(fn (string $namaHari): array => [$namaHari => $jadwal->get($namaHari, collect())])
@@ -72,7 +73,7 @@ class InfoSiswa
             ->with([
                 'mataPelajaran',
                 'guru',
-                'pengumpulan' => fn ($query) => $query->where('user_id', $siswa->id),
+                'pengumpulan' => fn ($query) => $query->where('user_id', $siswa->id)->with('lampiran'),
             ]);
 
         $this->batasiPenugasan($query, $siswa);
@@ -228,6 +229,19 @@ class InfoSiswa
         });
     }
 
+    /** @return Collection<int, JadwalPelajaran> */
+    protected function urutkanJadwal(Collection $jadwal): Collection
+    {
+        return $jadwal
+            ->sort(function (JadwalPelajaran $a, JadwalPelajaran $b): int {
+                $urutanA = $a->sesi?->urutan === null ? PHP_INT_MAX : (int) $a->sesi->urutan;
+                $urutanB = $b->sesi?->urutan === null ? PHP_INT_MAX : (int) $b->sesi->urutan;
+
+                return ($urutanA <=> $urutanB) ?: strcmp((string) $a->jam_mulai, (string) $b->jam_mulai);
+            })
+            ->values();
+    }
+
     protected function jadwalQuery(User $siswa)
     {
         $periode = Periode::periodeSekarang();
@@ -236,6 +250,7 @@ class InfoSiswa
             ->untukRombel($siswa->kelas, $siswa->jurusan)
             ->where('tahun_ajaran', $periode['tahun_ajaran'])
             ->where('semester', $periode['semester'])
+            ->published()
             ->with(['mataPelajaran', 'guru', 'sesi']);
 
         $this->batasiPenugasan($query, $siswa);

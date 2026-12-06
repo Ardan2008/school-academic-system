@@ -73,21 +73,85 @@ class JamBelajar
     public function normalisasiHari(mixed $hari): array
     {
         if (! is_array($hari)) {
-            return JadwalPelajaran::HARI_AKTIF_UTAMA;
+            return JamBelajarKonfigurasi::HARI_OPERASIONAL;
         }
 
         $dipilih = array_values(array_unique(array_map('strval', $hari)));
         $hasil = array_values(array_filter(
-            JadwalPelajaran::HARI,
+            JamBelajarKonfigurasi::HARI_OPERASIONAL,
             fn (string $nama) => in_array($nama, $dipilih, true)
         ));
 
-        return $hasil === [] ? JadwalPelajaran::HARI_AKTIF_UTAMA : $hasil;
+        return $hasil === [] ? JamBelajarKonfigurasi::HARI_OPERASIONAL : $hasil;
     }
 
     public function hariAktif(?JamBelajarKonfigurasi $konfigurasi = null): array
     {
         return $this->normalisasiHari(($konfigurasi ?? $this->konfigurasi())->hari_aktif);
+    }
+
+    /** @return array{mulai: string, selesai: string}|null */
+    public function rentang(string $hari, ?JamBelajarKonfigurasi $konfigurasi = null): ?array
+    {
+        return ($konfigurasi ?? $this->konfigurasi())->rentang($hari);
+    }
+
+    public function labelRentang(?string $hari, ?JamBelajarKonfigurasi $konfigurasi = null): ?string
+    {
+        $konfigurasi ??= $this->konfigurasi();
+
+        if ($hari === null) {
+            $rentang = $konfigurasi->rentangGrup(JamBelajarKonfigurasi::GRUP_SENIN_KAMIS);
+
+            return $rentang['mulai'].'–'.$rentang['selesai'];
+        }
+
+        $rentang = $konfigurasi->rentang($hari);
+
+        return $rentang === null ? null : $rentang['mulai'].'–'.$rentang['selesai'];
+    }
+
+    public function keteranganRentang(?string $hari, ?JamBelajarKonfigurasi $konfigurasi = null): string
+    {
+        $konfigurasi ??= $this->konfigurasi();
+
+        if ($hari === null) {
+            $jumat = $konfigurasi->rentangGrup(JamBelajarKonfigurasi::GRUP_JUMAT);
+
+            return 'Senin–Kamis | Jumat hingga '.$jumat['selesai'];
+        }
+
+        return $konfigurasi->grupUntuk($hari) === null
+            ? 'Hari tidak operasional'
+            : 'Jam operasional '.$hari;
+    }
+
+    public function pesanKesalahanWaktu(
+        string $hari,
+        string $mulai,
+        string $selesai,
+        ?JamBelajarKonfigurasi $konfigurasi = null,
+    ): ?string {
+        $konfigurasi ??= $this->konfigurasi();
+        $rentang = $konfigurasi->rentang($hari);
+
+        if ($rentang === null) {
+            return 'Jadwal hanya dapat dibuat pada hari Senin sampai Jumat.';
+        }
+
+        $mulai = substr($mulai, 0, 5);
+        $selesai = substr($selesai, 0, 5);
+
+        if ($mulai >= $selesai) {
+            return 'Jam selesai jadwal harus lebih lambat dari jam mulai jadwal.';
+        }
+
+        if (! $this->dalamRentang($mulai, $selesai, $rentang['mulai'], $rentang['selesai'])) {
+            return 'Jadwal '.$hari.' harus berada di dalam jam operasional '
+                .$rentang['mulai'].'–'.$rentang['selesai'].'.';
+        }
+
+        return null;
     }
 
     public function opsiPelajaran(): Collection
@@ -117,6 +181,11 @@ class JamBelajar
                 'id' => $konfigurasi->id,
                 'jam_masuk' => $konfigurasi->jamMasukLabel(),
                 'jam_selesai' => $konfigurasi->jamSelesaiLabel(),
+                'jam_masuk_senin_kamis' => substr((string) $konfigurasi->jam_masuk_senin_kamis, 0, 5),
+                'jam_selesai_senin_kamis' => substr((string) $konfigurasi->jam_selesai_senin_kamis, 0, 5),
+                'jam_masuk_jumat' => substr((string) $konfigurasi->jam_masuk_jumat, 0, 5),
+                'jam_selesai_jumat' => substr((string) $konfigurasi->jam_selesai_jumat, 0, 5),
+                'rentang' => $konfigurasi->rentangSemua(),
                 'keterangan' => $konfigurasi->keterangan,
                 'hari_aktif' => $this->hariAktif($konfigurasi),
                 'jadwal_per_hari' => $this->jumlahJadwalPerHari(),
@@ -141,42 +210,154 @@ class JamBelajar
         string $selesai,
         ?string $batasMulai = null,
         ?string $batasSelesai = null,
+        ?string $hari = null,
     ): bool {
-        $konfigurasi = ($batasMulai === null || $batasSelesai === null) ? $this->konfigurasi() : null;
-        $batasMulai ??= $konfigurasi->jamMasukLabel();
-        $batasSelesai ??= $konfigurasi->jamSelesaiLabel();
+        $konfigurasi = null;
+
+        if ($batasMulai === null || $batasSelesai === null) {
+            $konfigurasi = $this->konfigurasi();
+
+            if ($hari !== null) {
+                $rentang = $konfigurasi->rentang($hari);
+
+                if ($rentang === null) {
+                    return false;
+                }
+
+                $batasMulai = $rentang['mulai'];
+                $batasSelesai = $rentang['selesai'];
+            } else {
+                $batasMulai ??= $konfigurasi->jamMasukLabel();
+                $batasSelesai ??= $konfigurasi->jamSelesaiLabel();
+            }
+        }
+
         $mulai = substr($mulai, 0, 5);
         $selesai = substr($selesai, 0, 5);
+        $batasMulai = substr((string) $batasMulai, 0, 5);
+        $batasSelesai = substr((string) $batasSelesai, 0, 5);
 
-        return $mulai >= substr($batasMulai, 0, 5)
-            && $selesai <= substr($batasSelesai, 0, 5);
+        return $mulai < $selesai
+            && $mulai >= $batasMulai
+            && $selesai <= $batasSelesai;
     }
 
-    public function sesiDiLuarRentang(string $batasMulai, string $batasSelesai): Collection
-    {
-        return $this->sesi()->filter(
-            fn (SesiJamBelajar $sesi) => ! $this->dalamRentang(
-                (string) $sesi->jam_mulai,
-                (string) $sesi->jam_selesai,
-                $batasMulai,
-                $batasSelesai
-            )
-        );
+    public function sesiDiLuarRentang(
+        ?string $batasMulai = null,
+        ?string $batasSelesai = null,
+        ?JamBelajarKonfigurasi $konfigurasi = null,
+    ): Collection {
+        $konfigurasi ??= $this->konfigurasi();
+        $rentang = $batasMulai !== null && $batasSelesai !== null
+            ? [[
+                'grup' => null,
+                'hari' => [],
+                'mulai' => $batasMulai,
+                'selesai' => $batasSelesai,
+            ]]
+            : $konfigurasi->rentangSemua();
+
+        return $this->sesi()
+            ->filter(function (SesiJamBelajar $sesi) use ($rentang): bool {
+                $mulai = (string) $sesi->jam_mulai;
+                $selesai = (string) $sesi->jam_selesai;
+
+                return ! collect($rentang)->contains(
+                    fn (array $item) => $this->dalamRentang(
+                        $mulai,
+                        $selesai,
+                        $item['mulai'],
+                        $item['selesai']
+                    )
+                );
+            })
+            ->values();
     }
 
-    public function jadwalDiLuarRentang(string $batasMulai, string $batasSelesai): Collection
-    {
+    public function jadwalDiLuarRentang(
+        ?string $batasMulai = null,
+        ?string $batasSelesai = null,
+        ?JamBelajarKonfigurasi $konfigurasi = null,
+    ): Collection {
+        $konfigurasi ??= $this->konfigurasi();
+        $eksplisit = $batasMulai !== null && $batasSelesai !== null;
+
         return JadwalPelajaran::query()
             ->with('sesi')
             ->get()
-            ->filter(function (JadwalPelajaran $jadwal) use ($batasMulai, $batasSelesai): bool {
-                $waktu = $jadwal->infoWaktu();
+            ->filter(function (JadwalPelajaran $jadwal) use (
+                $konfigurasi,
+                $eksplisit,
+                $batasMulai,
+                $batasSelesai
+            ): bool {
+                $waktu = $jadwal->infoWaktu($konfigurasi);
+
+                if ($eksplisit) {
+                    return ! $this->dalamRentang(
+                        $waktu['mulai'],
+                        $waktu['selesai'],
+                        (string) $batasMulai,
+                        (string) $batasSelesai
+                    );
+                }
+
+                $rentang = $konfigurasi->rentang((string) $jadwal->hari);
+
+                return $rentang === null
+                    || ! $this->dalamRentang(
+                        $waktu['mulai'],
+                        $waktu['selesai'],
+                        $rentang['mulai'],
+                        $rentang['selesai']
+                    );
+            })
+            ->values();
+    }
+
+    /** @param array<string, array{mulai: string, selesai: string}> $rentangBaru */
+    public function sesiDiLuarRentangBaru(array $rentangBaru): Collection
+    {
+        return $this->sesi()
+            ->filter(function (SesiJamBelajar $sesi) use ($rentangBaru): bool {
+                $mulai = (string) $sesi->jam_mulai;
+                $selesai = (string) $sesi->jam_selesai;
+
+                return ! collect($rentangBaru)->contains(
+                    fn (array $rentang) => $this->dalamRentang(
+                        $mulai,
+                        $selesai,
+                        $rentang['mulai'],
+                        $rentang['selesai']
+                    )
+                );
+            })
+            ->values();
+    }
+
+    /** @param array<string, array{mulai: string, selesai: string}> $rentangBaru */
+    public function jadwalDiLuarRentangBaru(array $rentangBaru): Collection
+    {
+        $konfigurasi = $this->konfigurasi();
+
+        return JadwalPelajaran::query()
+            ->with('sesi')
+            ->get()
+            ->filter(function (JadwalPelajaran $jadwal) use ($konfigurasi, $rentangBaru): bool {
+                $grup = $konfigurasi->grupUntuk((string) $jadwal->hari);
+
+                if ($grup === null || ! isset($rentangBaru[$grup])) {
+                    return true;
+                }
+
+                $waktu = $jadwal->infoWaktu($konfigurasi);
+                $rentang = $rentangBaru[$grup];
 
                 return ! $this->dalamRentang(
                     $waktu['mulai'],
                     $waktu['selesai'],
-                    $batasMulai,
-                    $batasSelesai
+                    $rentang['mulai'],
+                    $rentang['selesai']
                 );
             })
             ->values();

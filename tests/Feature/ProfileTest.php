@@ -53,6 +53,18 @@ class ProfileTest extends TestCase
             ->assertSee('Ubah Password');
     }
 
+    public function test_simpan_profil_terkunci_sampai_ada_perubahan(): void
+    {
+        $sumber = (string) file_get_contents(base_path('resources/views/components/ui/profile.blade.php'));
+
+        $this->assertMatchesRegularExpression('/id="profile-save-btn"\s+disabled/', $sumber);
+        $this->assertMatchesRegularExpression('/id="profile-edit-modal-save"\s+disabled/', $sumber);
+        $this->assertStringContainsString("window.saskansaChange?.bind?.(form, { save: '#profile-save-btn' })", $sumber);
+        $this->assertStringContainsString("window.saskansaChange?.bind?.(editModalForm, { save: '#profile-edit-modal-save' })", $sumber);
+        $this->assertStringContainsString('kontrolPerubahanProfil?.snapshot()', $sumber);
+        $this->assertStringContainsString('kontrolPerubahanModal?.snapshot()', $sumber);
+    }
+
     public function test_profile_photo_upload_replace_and_delete_for_each_role(): void
     {
         Storage::fake('public');
@@ -231,7 +243,7 @@ class ProfileTest extends TestCase
         ]);
 
         // Admin login pada sesi browser ini.
-        $adminRes = $this->post(route('login.store'), [
+        $adminRes = $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@example.com',
             'password' => 'AdminLama123',

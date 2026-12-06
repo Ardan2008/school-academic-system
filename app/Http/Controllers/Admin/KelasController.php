@@ -11,6 +11,8 @@ use App\Services\ActivityLogger;
 use App\Services\XlsxExportService;
 use App\Support\Kelas;
 use App\Support\PerbandinganData;
+use App\Support\ServerPagination;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -28,49 +30,73 @@ use Illuminate\View\View;
  */
 class KelasController extends Controller
 {
-    public function index(): View
+    use ServerPagination;
+
+    public function index(Request $request): View
     {
+        $filters = $this->validatedFilter($request);
         $jumlahSiswa = $this->jumlahSiswaPerKelas();
 
-        $rows = $this->kelasRombel()->map(
+        $paginator = $this->paginateServer(
+            $this->queryFilteredBuilder($filters),
+            $request,
+            10
+        );
+        $rows = $paginator->getCollection()->map(
             fn (KelasRombel $kelas) => $this->baris($kelas, $jumlahSiswa)
         )->values();
 
-        $jurusan = $rows->pluck('jurusan')->unique()->sort()->values();
+        // Statistik, pilihan filter, dan ringkasan hasil filter dihitung dari
+        // query ringan terpisah, bukan dari sepuluh baris halaman aktif.
+        $global = KelasRombel::query();
+        $jurusanGlobal = (clone $global)
+            ->whereNotNull('jurusan')
+            ->where('jurusan', '!=', '')
+            ->distinct()
+            ->orderBy('jurusan')
+            ->pluck('jurusan')
+            ->values();
+        $filterOptions = $this->filterOptions();
 
         return view('dashboard.admin.data-kelas.index', [
             'stats' => [
                 [
                     'key' => 'total',
                     'label' => 'Total Kelas',
-                    'value' => $rows->count(),
+                    'value' => (clone $global)->count(),
                     'icon' => 'lucide-school',
                 ],
                 [
                     'key' => 'jurusan',
                     'label' => 'Jurusan',
-                    'value' => $jurusan->count(),
+                    'value' => $jurusanGlobal->count(),
                     'icon' => 'lucide-layers',
                 ],
                 [
                     'key' => 'dengan_wali',
                     'label' => 'Sudah Ada Wali',
-                    'value' => $rows->whereNotNull('wali_kelas_id')->count(),
+                    'value' => (clone $global)->whereNotNull('wali_kelas_id')->count(),
                     'icon' => 'lucide-user-check',
                 ],
                 [
                     'key' => 'tanpa_wali',
                     'label' => 'Belum Ada Wali',
-                    'value' => $rows->whereNull('wali_kelas_id')->count(),
+                    'value' => (clone $global)->whereNull('wali_kelas_id')->count(),
                     'icon' => 'lucide-user-x',
                 ],
             ],
+            'kelas' => $rows,
+            'paginator' => $paginator,
+            'filters' => $filters,
             'kelasData' => [
                 'kelas' => $rows,
-                'jurusan' => $jurusan,
+                'jurusan' => $jurusanGlobal,
+                'filter_jurusan' => $filterOptions['jurusan'],
+                'filter_wali' => $filterOptions['wali'],
+                'filter_summary' => $this->filterSummary($filters, $jumlahSiswa),
                 // Dipakai dropdown Jurusan di form Tambah/Ubah Kelas.
                 'jurusan_opsi' => Jurusan::opsiForm()->all(),
-                'tingkat' => $this->pilihanTingkat($rows),
+                'tingkat' => $filterOptions['tingkat'],
                 'wali' => User::query()
                     ->where('role', 'guru')
                     ->orderBy('name')
@@ -208,15 +234,13 @@ class KelasController extends Controller
             ->filter(fn (array $kelas) => $this->lolosFilter($kelas, $request))
             ->values();
 
-        $headers = ['No', 'Kelas', 'Tingkat', 'Rombel', 'Jurusan', 'Wali Kelas', 'Jumlah Siswa'];
+        $headers = ['No', 'Kelas', 'Jurusan', 'Wali Kelas', 'Jumlah Siswa'];
 
         $baris = [];
         foreach ($rows as $i => $kelas) {
             $baris[] = [
                 $i + 1,
                 $kelas['kelas'],
-                $kelas['tingkat'] ?? '',
-                $kelas['rombel'] ?? '',
                 $kelas['jurusan'],
                 $kelas['wali_kelas'] ?? '',
                 $kelas['jumlah_siswa'],
@@ -230,9 +254,8 @@ class KelasController extends Controller
             $baris,
             [
                 'subjudul' => 'Diunduh '.now()->format('d M Y H:i').' • '.$rows->count().' kelas',
-                // Kelas, tingkat, dan rombel tetap teks supaya "12-1" tidak
-                // berubah jadi tanggal saat file dibuka di Excel.
-                'text_columns' => [2, 3, 4],
+                // Kelas tetap teks supaya "12-1" tidak berubah jadi tanggal saat file dibuka di Excel.
+                'text_columns' => [2],
             ]
         );
 
@@ -307,6 +330,188 @@ class KelasController extends Controller
         return collect(KelasRombel::urutkan(
             KelasRombel::query()->with('waliKelas')->get()->all()
         ));
+    }
+
+    /**
+     * Filter tabel dijalankan di SQL sebelum pagination. Urutan tetap mengikuti
+     * urutan kelas pada Data Siswa (tingkat dan rombel berupa angka).
+     *
+     * @param  array{q: string, jurusan: string|null, tingkat: string|null, wali: string|null, isi: string|null}  $filter
+     */
+    protected function queryFilteredBuilder(array $filter): Builder
+    {
+        $query = KelasRombel::query()
+            ->select('kelas.*')
+            ->with('waliKelas')
+            ->orderByRaw('LOWER(kelas.jurusan) ASC')
+            ->orderByRaw('CAST(kelas.kelas AS UNSIGNED) ASC')
+            ->orderByRaw("CASE WHEN instr(kelas.kelas, '-') > 0 THEN CAST(substr(kelas.kelas, instr(kelas.kelas, '-') + 1) AS UNSIGNED) ELSE 0 END ASC")
+            ->orderBy('kelas.kelas')
+            ->orderBy('kelas.id');
+
+        if ($filter['jurusan'] !== null) {
+            $query->where('kelas.jurusan', $filter['jurusan']);
+        }
+
+        if ($filter['tingkat'] !== null) {
+            $tingkat = $filter['tingkat'];
+            $like = addcslashes($tingkat, '%_\\');
+
+            $query->where(function (Builder $builder) use ($tingkat, $like): void {
+                $builder->where('kelas.kelas', $tingkat)
+                    ->orWhere('kelas.kelas', 'like', $like.'-%');
+            });
+        }
+
+        if ($filter['wali'] !== null) {
+            $query->where('kelas.wali_kelas_id', $filter['wali']);
+        }
+
+        if ($filter['isi'] !== null) {
+            $method = $filter['isi'] === 'ada' ? 'whereExists' : 'whereNotExists';
+
+            $query->{$method}(function ($sub): void {
+                $sub->selectRaw('1')
+                    ->from('users')
+                    ->whereColumn('users.jurusan', 'kelas.jurusan')
+                    ->whereColumn('users.kelas', 'kelas.kelas')
+                    ->where('users.role', 'siswa');
+            });
+        }
+
+        if ($filter['q'] !== '') {
+            $like = '%'.addcslashes($filter['q'], '%_\\').'%';
+
+            $query->where(function (Builder $builder) use ($like): void {
+                $builder->where('kelas.kelas', 'like', $like)
+                    ->orWhere('kelas.jurusan', 'like', $like)
+                    ->orWhereIn('kelas.wali_kelas_id', function ($sub) use ($like): void {
+                        $sub->select('id')
+                            ->from('users')
+                            ->where('role', 'guru')
+                            ->where('name', 'like', $like);
+                    });
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return array{q: string, jurusan: string|null, tingkat: string|null, wali: string|null, isi: string|null}
+     */
+    protected function validatedFilter(Request $request): array
+    {
+        $isi = $this->queryValue($request, 'isi');
+
+        return [
+            'q' => $this->queryText($request, 'q', 'search'),
+            'jurusan' => $this->queryValue($request, 'jurusan'),
+            'tingkat' => $this->queryValue($request, 'tingkat'),
+            'wali' => $this->queryId($request, 'wali'),
+            'isi' => in_array($isi, ['ada', 'kosong'], true) ? $isi : null,
+        ];
+    }
+
+    protected function queryText(Request $request, string $key, ?string $fallback = null): string
+    {
+        $value = $request->query($key);
+        if (($value === null || $value === '') && $fallback !== null) {
+            $value = $request->query($fallback);
+        }
+
+        return trim(is_scalar($value) ? (string) $value : '');
+    }
+
+    protected function queryValue(Request $request, string $key): ?string
+    {
+        $value = $request->query($key);
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
+    }
+
+    protected function queryId(Request $request, string $key): ?string
+    {
+        $value = $this->queryValue($request, $key);
+
+        return $value !== null && ctype_digit($value) ? (string) (int) $value : null;
+    }
+
+    /**
+     * Pilihan filter dan jumlahnya diambil dari seluruh data kelas.
+     *
+     * @return array{jurusan: array<int, array{nama: string, jumlah: int}>, tingkat: array<int, string>, wali: array<int, array{id: string, nama: string, jumlah: int}>}
+     */
+    protected function filterOptions(): array
+    {
+        $jurusan = KelasRombel::query()
+            ->selectRaw('jurusan, COUNT(*) as jumlah')
+            ->whereNotNull('jurusan')
+            ->where('jurusan', '!=', '')
+            ->groupBy('jurusan')
+            ->orderBy('jurusan')
+            ->get()
+            ->map(fn ($item) => [
+                'nama' => (string) $item->jurusan,
+                'jumlah' => (int) $item->jumlah,
+            ])
+            ->all();
+
+        $wali = User::query()
+            ->join('kelas', 'kelas.wali_kelas_id', '=', 'users.id')
+            ->where('users.role', 'guru')
+            ->selectRaw('users.id, users.name, COUNT(*) as jumlah')
+            ->groupBy('users.id', 'users.name')
+            ->orderBy('users.name')
+            ->get()
+            ->map(fn (User $guru) => [
+                'id' => (string) $guru->id,
+                'nama' => (string) $guru->name,
+                'jumlah' => (int) $guru->jumlah,
+            ])
+            ->all();
+
+        $dipakai = KelasRombel::query()
+            ->pluck('kelas')
+            ->map(fn ($kelas) => Kelas::tingkat((string) $kelas))
+            ->filter()
+            ->map(fn ($tingkat) => (string) $tingkat);
+        $tingkat = array_values(array_unique([...Kelas::tingkatUmum(), ...$dipakai->all()]));
+        usort($tingkat, fn (string $a, string $b) => ((int) $b) <=> ((int) $a));
+
+        return [
+            'jurusan' => $jurusan,
+            'tingkat' => $tingkat,
+            'wali' => $wali,
+        ];
+    }
+
+    /**
+     * Ringkasan untuk filter aktif: tetap menghitung seluruh hasil filter,
+     * bukan hanya sepuluh baris pada halaman aktif.
+     *
+     * @param  array{q: string, jurusan: string|null, tingkat: string|null, wali: string|null, isi: string|null}  $filter
+     * @param  Collection<string, int>  $jumlahSiswa
+     * @return array{kelas: int, siswa: int, kosong: int}
+     */
+    protected function filterSummary(array $filter, Collection $jumlahSiswa): array
+    {
+        $kunci = $this->queryFilteredBuilder($filter)
+            ->withoutEagerLoads()
+            ->get(['kelas.jurusan', 'kelas.kelas'])
+            ->map(fn ($kelas) => $kelas->jurusan.'|'.$kelas->kelas);
+        $jumlah = $kunci->map(fn (string $key) => (int) ($jumlahSiswa[$key] ?? 0));
+
+        return [
+            'kelas' => $kunci->count(),
+            'siswa' => (int) $jumlah->sum(),
+            'kosong' => $jumlah->filter(fn (int $nilai) => $nilai === 0)->count(),
+        ];
     }
 
     /**

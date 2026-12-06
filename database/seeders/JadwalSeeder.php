@@ -4,6 +4,8 @@ namespace Database\Seeders;
 
 use App\Models\JadwalPelajaran;
 use App\Models\MataPelajaran;
+use App\Models\SesiJamBelajar;
+use App\Support\Periode;
 use Database\Seeders\Concerns\Mengundi;
 use Illuminate\Database\Seeder;
 
@@ -24,13 +26,6 @@ class JadwalSeeder extends Seeder
 {
     use Mengundi;
 
-    /** Jam pelajaran sekolah, buka, istirahat sebentar, lalu tutup. */
-    protected const JAM = [
-        ['07:00:00', '08:30:00'],
-        ['08:30:00', '10:00:00'],
-        ['10:15:00', '11:45:00'],
-    ];
-
     /** Hari sekolah. Sabtu kosong supaya jadwal tidak terlihat penuh setiap hari. */
     protected const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
 
@@ -38,39 +33,51 @@ class JadwalSeeder extends Seeder
     {
         $mataPelajaran = MataPelajaran::query()->orderBy('nama')->get();
         $rombel = $this->rombel();
+        $sesi = SesiJamBelajar::query()
+            ->where('jenis', SesiJamBelajar::JENIS_PELAJARAN)
+            ->orderBy('urutan')
+            ->limit(3)
+            ->get();
 
-        if ($mataPelajaran->isEmpty() || $rombel->isEmpty()) {
-            $this->command?->warn('Jadwal dilewati: mata pelajaran atau siswa belum ada.');
+        if ($mataPelajaran->isEmpty() || $rombel->isEmpty() || $sesi->isEmpty()) {
+            $this->command?->warn('Jadwal dilewati: mata pelajaran, rombel, atau sesi jam belajar belum ada.');
 
             return;
         }
 
         $guruPerMapel = $this->guruPerMapel();
+        $periode = Periode::periodeSekarang();
         $total = 0;
         $baru = 0;
         $diperbarui = 0;
 
         foreach ($rombel as [$kelas, $jurusan]) {
-            // Penempatan awal supaya urutan mapel tiap rombel tidak sama.
             $dasar = $this->undianInt('jadwal|'.$jurusan.'|'.$kelas, 0, max(0, $mataPelajaran->count() - 1));
 
             foreach (self::HARI as $hariKe => $hari) {
-                foreach (self::JAM as $jamKe => [$mulai, $selesai]) {
-                    $index = ($dasar + ($hariKe * count(self::JAM)) + $jamKe) % $mataPelajaran->count();
+                foreach ($sesi as $jamKe => $sesiPelajaran) {
+                    $index = ($dasar + ($hariKe * $sesi->count()) + $jamKe) % $mataPelajaran->count();
                     $mapel = $mataPelajaran[$index];
+                    $mulai = substr((string) $sesiPelajaran->jam_mulai, 0, 5);
+                    $selesai = substr((string) $sesiPelajaran->jam_selesai, 0, 5);
 
                     $jadwal = JadwalPelajaran::updateOrCreate(
                         [
                             'kelas' => $kelas,
                             'jurusan' => $jurusan === '' ? null : $jurusan,
                             'hari' => $hari,
-                            'jam_mulai' => $mulai,
+                            'sesi_id' => $sesiPelajaran->id,
                         ],
                         [
+                            'jam_mulai' => $mulai,
                             'jam_selesai' => $selesai,
                             'mata_pelajaran_id' => $mapel->id,
                             'guru_id' => $guruPerMapel[$mapel->nama] ?? null,
                             'ruang' => 'R.'.$this->ruang($kelas, $jamKe),
+                            'tahun_ajaran' => $periode['tahun_ajaran'],
+                            'semester' => $periode['semester'],
+                            'status' => JadwalPelajaran::STATUS_PUBLISHED,
+                            'published_at' => now(),
                         ]
                     );
 

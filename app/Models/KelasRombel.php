@@ -50,6 +50,11 @@ class KelasRombel extends Model
         return $this->belongsTo(User::class, 'wali_kelas_id');
     }
 
+    public function penugasanMengajar(): HasMany
+    {
+        return $this->hasMany(PenugasanMengajar::class, 'kelas_id');
+    }
+
     /**
      * Siswa yang berada di kelas ini. Dicek pada jurusan dan kelas sekaligus
      * karena kelas "12-1" bisa dipakai di lebih dari satu jurusan.

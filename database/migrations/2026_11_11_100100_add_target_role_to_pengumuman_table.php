@@ -22,8 +22,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('pengumuman', function (Blueprint $table) {
-            $table->dropColumn('target_role');
-        });
+        // Keep Admin-selected announcement audiences on rollback.
     }
 };

@@ -14,6 +14,7 @@ use App\Support\Credentials;
 use App\Support\Kelas;
 use App\Support\LoginIdentifier;
 use App\Support\PerbandinganData;
+use App\Support\ServerPagination;
 use App\Support\StrukturKelas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -21,6 +22,8 @@ use Illuminate\Validation\Rule;
 
 class AkunController extends Controller
 {
+    use ServerPagination;
+
     protected const ROLE_LABELS = [
         'admin' => 'Admin',
         'guru' => 'Guru',
@@ -315,20 +318,48 @@ class AkunController extends Controller
 
     public function slips(Request $request)
     {
-        $items = $this->slipUsers($request)->map(fn (User $user) => [
+        [$role, $tingkat] = $this->normalizeSlipFilters($request);
+
+        $paginator = $this->paginateServer($this->slipUsers($request), $request, 10);
+        $items = $paginator->getCollection()->map(fn (User $user) => [
             'user' => $user,
             'initial_password' => $this->initialPasswordOf($user),
         ]);
+        $printItems = $this->slipUsers($request)->get()->map(fn (User $user) => [
+            'user' => $user,
+            'initial_password' => $this->initialPasswordOf($user),
+        ]);
+        $jumlahJenisAkun = [
+            'all' => User::query()->whereIn('role', ['guru', 'siswa'])->count(),
+            'guru' => User::query()->where('role', 'guru')->count(),
+            'siswa' => User::query()->where('role', 'siswa')->count(),
+        ];
+        $jumlahTingkat = ['all' => $jumlahJenisAkun['siswa']];
+        foreach (['10', '11', '12'] as $nilaiTingkat) {
+            $jumlahTingkat[$nilaiTingkat] = User::query()
+                ->where('role', 'siswa')
+                ->where(function ($query) use ($nilaiTingkat) {
+                    $query->where('kelas', $nilaiTingkat)->orWhere('kelas', 'like', $nilaiTingkat.'-%');
+                })
+                ->count();
+        }
 
         return view('dashboard.admin.manajemen-akun.slips', [
             'items' => $items,
+            'printItems' => $printItems,
+            'paginator' => $paginator,
+            'roleAktif' => $role,
+            'tingkatAktif' => $tingkat,
+            'jumlahJenisAkun' => $jumlahJenisAkun,
+            'jumlahTingkat' => $jumlahTingkat,
             'filters' => $request->only(['role', 'jurusan', 'tingkat', 'kelas', 'search']),
         ]);
     }
 
     public function exportSlips(Request $request)
     {
-        $users = $this->slipUsers($request);
+        $this->normalizeSlipFilters($request);
+        $users = $this->slipUsers($request)->get();
 
         $headers = ['Role', 'Nama', 'Email', 'NIP/NIS', 'Kelas', 'Jurusan', 'Password'];
 
@@ -367,10 +398,38 @@ class AkunController extends Controller
         return $response;
     }
 
+    public function inspectImport(Request $request)
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'max:5120'],
+        ], [
+            'file.required' => 'Pilih file terlebih dahulu.',
+            'file.max' => 'Ukuran file maksimal 5 MB.',
+        ]);
+
+        $file = $request->file('file');
+        $extension = strtolower($file->getClientOriginalExtension());
+        if (! in_array($extension, ['xlsx', 'xls', 'csv', 'txt'], true)) {
+            return response()->json(['status' => 'error', 'message' => 'Format file tidak didukung. Gunakan .xlsx, .xls, .csv, atau .txt.'], 422);
+        }
+
+        try {
+            $result = app(AccountImportService::class)->inspect($file->getRealPath(), $extension, $file->getClientOriginalName());
+        } catch (\RuntimeException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage() !== '' ? $e->getMessage() : 'File tidak dapat diproses.'], 422);
+        } catch (\Throwable $e) {
+            return response()->json(['status' => 'error', 'message' => 'Gagal membaca file. Pastikan file tidak rusak dan sesuai format.'], 422);
+        }
+
+        return response()->json(['status' => 'success', 'data' => $result]);
+    }
+
     public function import(Request $request)
     {
         $request->validate([
             'file' => ['required', 'file', 'max:5120'],
+            'worksheets' => ['nullable', 'array'],
+            'worksheets.*' => ['string', 'max:255'],
         ], [
             'file.required' => 'Pilih file terlebih dahulu.',
             'file.max' => 'Ukuran file maksimal 5 MB.',
@@ -389,8 +448,18 @@ class AkunController extends Controller
             return back()->withErrors(['file' => $message]);
         }
 
+        $selectedWorksheets = $request->input('worksheets');
+        if (is_array($selectedWorksheets)) {
+            $selectedWorksheets = array_values(array_filter(array_map(fn ($v) => is_string($v) ? trim($v) : '', $selectedWorksheets), fn ($v) => $v !== ''));
+            if ($selectedWorksheets === []) {
+                return response()->json(['status' => 'error', 'message' => 'Pilih minimal satu worksheet untuk diimpor.'], 422);
+            }
+        } else {
+            $selectedWorksheets = null;
+        }
+
         try {
-            $result = app(AccountImportService::class)->import($file->getRealPath(), $extension);
+            $result = app(AccountImportService::class)->import($file->getRealPath(), $extension, $selectedWorksheets);
         } catch (\RuntimeException $e) {
             $message = $e->getMessage() !== '' ? $e->getMessage() : 'File tidak dapat diproses.';
 
@@ -440,6 +509,7 @@ class AkunController extends Controller
                     'created_list' => $result['created'],
                     'skipped_list' => $result['skipped'],
                     'error_list' => $result['errors'],
+                    'worksheets' => $result['worksheets'] ?? [],
                 ],
             ]);
         }
@@ -456,8 +526,25 @@ class AkunController extends Controller
         return $this->filteredQuery($request)
             ->whereIn('role', ['guru', 'siswa'])
             ->orderBy('kelas')
-            ->orderBy('name')
-            ->get();
+            ->orderBy('name');
+    }
+
+    /** @return array{0: string|null, 1: string|null} */
+    protected function normalizeSlipFilters(Request $request): array
+    {
+        $role = $request->query('role');
+        if ($role !== null && ! in_array((string) $role, ['guru', 'siswa'], true)) {
+            $request->query->remove('role');
+            $role = null;
+        }
+
+        $tingkat = $request->query('tingkat');
+        if (($role !== 'siswa' && $tingkat !== null) || ($tingkat !== null && ! in_array((string) $tingkat, ['10', '11', '12'], true))) {
+            $request->query->remove('tingkat');
+            $tingkat = null;
+        }
+
+        return [$role, $tingkat];
     }
 
     protected function filteredQuery(Request $request)

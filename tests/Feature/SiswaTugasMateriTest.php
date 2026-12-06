@@ -9,6 +9,7 @@ use App\Models\PengumpulanTugas;
 use App\Models\Tugas;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -358,6 +359,197 @@ class SiswaTugasMateriTest extends TestCase
             ->assertSee('Umpan balik: Kerjakan langkah kedua lebih rapi.');
     }
 
+    public function test_siswa_dapat_mengumpulkan_file_tanpa_catatan_dan_melihat_lampirannya(): void
+    {
+        Storage::fake('local');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create([
+            'jurusan' => 'Rekayasa Perangkat Lunak',
+            'status' => User::STATUS_AKTIF,
+        ]);
+        $tugas = $this->buatTugas($mapel, null, '12-1', 'Rekayasa Perangkat Lunak', 'Tugas File');
+        $file = UploadedFile::fake()->createWithContent('jawaban.pdf', "%PDF-1.4\nJawaban PDF");
+
+        $this->actingAs($siswa)
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $tugas), [
+                'jawaban' => '',
+                'lampiran' => [$file],
+            ])
+            ->assertRedirect(route('dashboard.siswa.tugas-materi.index', ['tab' => 'tugas']))
+            ->assertSessionHas('success');
+
+        $pengumpulan = PengumpulanTugas::query()->with('lampiran')->firstOrFail();
+        $this->assertNull($pengumpulan->jawaban);
+        $this->assertCount(1, $pengumpulan->lampiran);
+        Storage::disk('local')->assertExists($pengumpulan->lampiran->first()->file_path);
+
+        $this->actingAs($siswa)
+            ->getJson(route('dashboard.siswa.tugas-materi.tugas.show', $tugas))
+            ->assertOk()
+            ->assertJsonPath('detail.lampiran_pengumpulan.0.nama', 'jawaban.pdf')
+            ->assertJsonPath('detail.lampiran_pengumpulan.0.format', 'PDF');
+    }
+
+    public function test_pengumpulan_menolak_jawaban_kosong_tanpa_file(): void
+    {
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $tugas = $this->buatTugas($mapel, null, '12-1', null, 'Tugas Kosong');
+
+        $this->actingAs($siswa)
+            ->from(route('dashboard.siswa.tugas-materi.index'))
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $tugas), ['jawaban' => '   '])
+            ->assertRedirect(route('dashboard.siswa.tugas-materi.index'))
+            ->assertSessionHasErrors('jawaban');
+
+        $this->assertDatabaseCount('pengumpulan_tugas', 0);
+    }
+
+    public function test_pengumpulan_ulang_mengganti_lampiran_dan_mempertahankan_penilaian(): void
+    {
+        Storage::fake('local');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $tugas = $this->buatTugas($mapel, null, '12-1', null, 'Revisi File');
+        $pengumpulan = PengumpulanTugas::create([
+            'tugas_id' => $tugas->id,
+            'user_id' => $siswa->id,
+            'dikumpulkan_at' => now()->subDay(),
+            'jawaban' => 'Catatan lama',
+            'status' => PengumpulanTugas::STATUS_DINILAI,
+            'nilai' => 88,
+            'umpan_balik' => 'Tetap dipertahankan',
+        ]);
+        $pathLama = 'pengumpulan/2026/12/berkas-lama.pdf';
+        Storage::disk('local')->put($pathLama, '%PDF-1.4 lama');
+        $lampiranLama = $pengumpulan->lampiran()->create([
+            'file_path' => $pathLama,
+            'nama_file' => 'lama.pdf',
+            'mime_type' => 'application/pdf',
+            'ekstensi' => 'pdf',
+            'ukuran_bytes' => 14,
+        ]);
+
+        $this->actingAs($siswa)
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $tugas), [
+                'jawaban' => 'Catatan revisi',
+                'hapus_lampiran' => [$lampiranLama->id],
+                'lampiran' => [UploadedFile::fake()->create('baru.docx', 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')],
+            ])
+            ->assertRedirect();
+
+        $pengumpulan->refresh();
+        $pengumpulan->load('lampiran');
+        $this->assertSame('Catatan revisi', $pengumpulan->jawaban);
+        $this->assertSame(PengumpulanTugas::STATUS_DINILAI, $pengumpulan->status);
+        $this->assertSame(88.0, $pengumpulan->nilai);
+        $this->assertSame('Tetap dipertahankan', $pengumpulan->umpan_balik);
+        $this->assertCount(1, $pengumpulan->lampiran);
+        $this->assertSame('baru.docx', $pengumpulan->lampiran->first()->nama_file);
+        $this->assertDatabaseMissing('lampiran_pengumpulan_tugas', ['id' => $lampiranLama->id]);
+        Storage::disk('local')->assertMissing($pathLama);
+        Storage::disk('local')->assertExists($pengumpulan->lampiran->first()->file_path);
+    }
+
+    public function test_pengumpulan_menolak_format_file_yang_tidak_diizinkan(): void
+    {
+        Storage::fake('local');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $tugas = $this->buatTugas($mapel, null, '12-1', null, 'Format Salah');
+
+        $this->actingAs($siswa)
+            ->from(route('dashboard.siswa.tugas-materi.index'))
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $tugas), [
+                'jawaban' => '',
+                'lampiran' => [UploadedFile::fake()->create('program.exe', 10, 'application/octet-stream')],
+            ])
+            ->assertRedirect(route('dashboard.siswa.tugas-materi.index'))
+            ->assertSessionHasErrors('lampiran.0');
+
+        $this->assertDatabaseCount('pengumpulan_tugas', 0);
+        $this->assertDatabaseCount('lampiran_pengumpulan_tugas', 0);
+    }
+
+    public function test_pengumpulan_menolak_file_di_atas_10_mb(): void
+    {
+        Storage::fake('local');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $tugas = $this->buatTugas($mapel, null, '12-1', null, 'File Terlalu Besar');
+
+        $this->actingAs($siswa)
+            ->from(route('dashboard.siswa.tugas-materi.index'))
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $tugas), [
+                'jawaban' => 'Ada catatan, namun file harus tetap divalidasi.',
+                'lampiran' => [UploadedFile::fake()->create('besar.pdf', 10241, 'application/pdf')],
+            ])
+            ->assertRedirect(route('dashboard.siswa.tugas-materi.index'))
+            ->assertSessionHasErrors('lampiran.0');
+
+        $this->assertDatabaseCount('pengumpulan_tugas', 0);
+        $this->assertDatabaseCount('lampiran_pengumpulan_tugas', 0);
+    }
+
+    public function test_siswa_lain_tidak_dapat_mengakses_lampiran_pengumpulan(): void
+    {
+        Storage::fake('local');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $pemilik = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $siswaLain = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $tugas = $this->buatTugas($mapel, null, '12-1', null, 'Lampiran Privat');
+        $pengumpulan = PengumpulanTugas::create([
+            'tugas_id' => $tugas->id,
+            'user_id' => $pemilik->id,
+            'dikumpulkan_at' => now(),
+            'jawaban' => null,
+        ]);
+        $path = 'pengumpulan/2026/12/privat.pdf';
+        Storage::disk('local')->put($path, '%PDF-1.4');
+        $lampiran = $pengumpulan->lampiran()->create([
+            'file_path' => $path,
+            'nama_file' => 'privat.pdf',
+            'mime_type' => 'application/pdf',
+            'ekstensi' => 'pdf',
+            'ukuran_bytes' => 8,
+        ]);
+
+        $this->actingAs($siswaLain)
+            ->get(route('dashboard.siswa.tugas-materi.pengumpulan.lampiran.unduh', [$tugas, $lampiran]))
+            ->assertNotFound();
+    }
+
+    public function test_pengumpulan_menerima_lima_file_dan_menolak_enam_file(): void
+    {
+        Storage::fake('local');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create(['status' => User::STATUS_AKTIF]);
+        $limaFile = $this->buatTugas($mapel, null, '12-1', null, 'Lima File');
+        $unggahanLima = collect(range(1, 5))->map(fn (int $angka) => UploadedFile::fake()->create('file-'.$angka.'.pdf', 2, 'application/pdf'))->all();
+
+        $this->actingAs($siswa)
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $limaFile), [
+                'jawaban' => 'Catatan juga dikumpulkan',
+                'lampiran' => $unggahanLima,
+            ])
+            ->assertRedirect();
+        $this->assertDatabaseCount('lampiran_pengumpulan_tugas', 5);
+
+        $enamFile = $this->buatTugas($mapel, null, '12-1', null, 'Enam File');
+        $unggahanEnam = collect(range(1, 6))->map(fn (int $angka) => UploadedFile::fake()->create('lebih-'.$angka.'.pdf', 2, 'application/pdf'))->all();
+        $this->actingAs($siswa)
+            ->from(route('dashboard.siswa.tugas-materi.index'))
+            ->post(route('dashboard.siswa.tugas-materi.pengumpulan.store', $enamFile), [
+                'jawaban' => '',
+                'lampiran' => $unggahanEnam,
+            ])
+            ->assertRedirect(route('dashboard.siswa.tugas-materi.index'))
+            ->assertSessionHasErrors('lampiran');
+
+        $this->assertDatabaseCount('pengumpulan_tugas', 1);
+        $this->assertDatabaseCount('lampiran_pengumpulan_tugas', 5);
+    }
+
     public function test_siswa_kelas_lain_tidak_dapat_mengumpulkan_tugas(): void
     {
         $mapel = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
@@ -531,6 +723,9 @@ class SiswaTugasMateriTest extends TestCase
             ->assertSee('Kumpulkan Ulang')
             ->assertSee('id="detail-tugas-modal"', false)
             ->assertSee('id="pengumpulan-modal"', false)
+            ->assertSee('data-submit-dropzone', false)
+            ->assertSee('name="lampiran[]"', false)
+            ->assertSee('multiple', false)
             ->assertSee('Batal')
             ->assertSee('Belum ada lampiran dari Guru.');
     }
@@ -730,6 +925,7 @@ class SiswaTugasMateriTest extends TestCase
             'mata_pelajaran_id' => $mapelDiajar->id,
             'guru_id' => $guru->id,
             'ruang' => 'R.101',
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
         ]);
 
         $materiSesuai = $this->buatMateriBerkas(

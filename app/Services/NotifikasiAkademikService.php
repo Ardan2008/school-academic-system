@@ -118,14 +118,30 @@ class NotifikasiAkademikService
     }
 
     /**
-     * Guru yang berhak tahu tentang satu tugas: guru pembuatnya, atau bila
-     * baris tugas tidak mencantumkan guru, semua guru yang mengampu mata
-     * pelajaran tugas itu (dicocokkan lewat nama seperti Input Nilai).
+     * Guru yang berhak tahu tentang satu tugas: penugasan mengajar untuk
+     * rombel tugas bila penugasan sudah diatur; jika belum, guru pembuatnya
+     * atau (bila guru_id kosong) guru dengan nama mata pelajaran yang cocok.
      *
      * @return Collection<int, User>
      */
     public function guruPengampuTugas(Tugas $tugas): Collection
     {
+        $penugasan = new PenugasanMengajarService;
+
+        if ($penugasan->guruDiaturIds()->isNotEmpty()) {
+            $guruIds = $penugasan->pasanganUntukRombel((string) $tugas->kelas, $tugas->jurusan)
+                ->filter(fn (array $item): bool => (int) $item['mata_pelajaran_id'] === (int) $tugas->mata_pelajaran_id)
+                ->pluck('guru_id')
+                ->unique()
+                ->values();
+
+            return User::query()
+                ->whereIn('id', $guruIds)
+                ->where('role', 'guru')
+                ->where('status', User::STATUS_AKTIF)
+                ->get();
+        }
+
         if ($tugas->guru_id !== null) {
             $guru = User::query()
                 ->where('id', $tugas->guru_id)
@@ -511,6 +527,10 @@ class NotifikasiAkademikService
      */
     public function guruUrlJadwal(): string
     {
+        if (Route::has('dashboard.guru.jadwal-pelajaran.index')) {
+            return route('dashboard.guru.jadwal-pelajaran.index');
+        }
+
         if (Route::has('dashboard.guru.jadwal-mengajar.index')) {
             return route('dashboard.guru.jadwal-mengajar.index');
         }
@@ -566,10 +586,11 @@ class NotifikasiAkademikService
         // 3. Pengingat Deadline
         // Tugas yang memiliki deadline di masa depan dalam 3 hari ke depan (atau hari ini)
         // dan belum dikumpulkan oleh siswa ini
+        $sekarangWib = now(Waktu::ZONA);
         $tugasMendekat = Tugas::untukRombel($siswa->kelas, $siswa->jurusan)
             ->whereNotNull('deadline')
-            ->where('deadline', '>', now())
-            ->where('deadline', '<=', now()->addDays(3))
+            ->where('deadline', '>', $sekarangWib->format('Y-m-d H:i:s'))
+            ->where('deadline', '<=', $sekarangWib->copy()->addDays(3)->format('Y-m-d H:i:s'))
             ->with(['mataPelajaran', 'guru'])
             ->get();
         foreach ($tugasMendekat as $tugas) {
@@ -632,8 +653,11 @@ class NotifikasiAkademikService
             $this->kirimPengumuman($p);
         }
 
-        $namaMapel = trim((string) $guru->mata_pelajaran);
-        $mapelIds = $namaMapel !== '' ? MataPelajaran::where('nama', $namaMapel)->pluck('id') : collect();
+        $penugasan = new PenugasanMengajarService;
+        $mapelDiampu = $penugasan->mapelDiampu($guru);
+        $mapelIds = $mapelDiampu->pluck('id');
+        $namaMapel = $mapelDiampu->pluck('nama')->implode(', ');
+        $pasanganDiampu = $penugasan->sudahDiatur($guru) ? $penugasan->pasangan($guru) : collect();
 
         // 2 & 3. Tugas dan Pengumpulan Tugas
         $tugasQuery = Tugas::query()->where(function ($q) use ($guru, $mapelIds) {
@@ -666,7 +690,14 @@ class NotifikasiAkademikService
         $daftarJadwal = JadwalPelajaran::query()->where('guru_id', $guru->id)
             ->when($mapelIds->isNotEmpty(), fn ($q) => $q->orWhereIn('mata_pelajaran_id', $mapelIds))
             ->with('mataPelajaran')
-            ->get();
+            ->get()
+            ->when($pasanganDiampu->isNotEmpty(), function (Collection $jadwalList) use ($pasanganDiampu): Collection {
+                return $jadwalList->filter(fn (JadwalPelajaran $jadwal) => $pasanganDiampu->contains(
+                    fn (array $item): bool => (int) $item['mata_pelajaran_id'] === (int) $jadwal->mata_pelajaran_id
+                        && $item['kelas'] === Kelas::normalize((string) $jadwal->kelas)
+                        && ($item['jurusan'] === '' || strcasecmp($item['jurusan'], trim((string) $jadwal->jurusan)) === 0)
+                ))->values();
+            });
         foreach ($daftarJadwal as $jadwal) {
             $ref = 'jadwal:'.$jadwal->id.':awal:'.($jadwal->updated_at?->getTimestamp() ?? 0);
             if (! Notification::where('user_id', $guru->id)->where('reference_key', $ref)->exists()) {
@@ -692,14 +723,16 @@ class NotifikasiAkademikService
             $tahunAjaran = $periode['tahun_ajaran'];
             $semester = $periode['semester'];
 
-            $kelasDiampu = JadwalPelajaran::where('guru_id', $guru->id)
-                ->orWhereIn('mata_pelajaran_id', $mapelIds)
-                ->pluck('kelas')
-                ->filter()
-                ->unique()
-                ->values();
+            $kelasDiampu = $pasanganDiampu->isNotEmpty()
+                ? $pasanganDiampu->pluck('kelas')->filter()->unique()->values()
+                : JadwalPelajaran::where('guru_id', $guru->id)
+                    ->orWhereIn('mata_pelajaran_id', $mapelIds)
+                    ->pluck('kelas')
+                    ->filter()
+                    ->unique()
+                    ->values();
 
-            if ($kelasDiampu->isEmpty()) {
+            if ($kelasDiampu->isEmpty() && ! $penugasan->sudahDiatur($guru)) {
                 $kelasDiampu = KelasRombel::pluck('kelas')->filter()->unique()->values();
             }
 

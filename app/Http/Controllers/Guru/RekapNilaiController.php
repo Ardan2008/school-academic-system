@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\StatistikNilai;
 use App\Services\XlsxExportService;
+use App\Support\FilterKelas;
 use App\Support\Periode;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -33,27 +34,31 @@ class RekapNilaiController extends Controller
         $guru = $this->guru($request);
         $filter = $this->filter($request);
         $mapelIds = $this->statistik->mapelIdsDiampu($guru);
+        $kelasOpsi = FilterKelas::opsi($this->statistik->kelasDiampu($guru));
 
         return view('dashboard.guru.rekap-nilai.index', [
             'filter' => $filter,
+            'defaultPeriode' => Periode::periodeSekarang(),
             'semesters' => Periode::SEMESTERS,
             'tahunAjarans' => $this->statistik->tahunAjaranTersedia($mapelIds, $guru),
-            'kelasOptions' => $this->statistik->kelasDiampu($guru),
+            'kelasOpsi' => $kelasOpsi,
+            'kelasPilihan' => FilterKelas::pilihan($kelasOpsi, $filter['kelas'], $filter['jurusan']),
             'mapelDiampu' => $this->statistik->mapelDiampu($guru),
 
             'ringkasan' => $this->statistik->ringkasan(
                 $filter['tahun_ajaran'],
                 $filter['semester'],
                 $filter['kelas'],
-                null,
+                $filter['jurusan'],
                 $mapelIds,
-                $guru
+                $guru,
+                $filter['cari']
             ),
             'perSiswa' => $this->statistik->rekapPerSiswa(
                 $filter['tahun_ajaran'],
                 $filter['semester'],
                 $filter['kelas'],
-                null,
+                $filter['jurusan'],
                 $mapelIds,
                 $filter['cari'],
                 self::PER_HALAMAN,
@@ -63,23 +68,31 @@ class RekapNilaiController extends Controller
                 $filter['tahun_ajaran'],
                 $filter['semester'],
                 $filter['kelas'],
-                null,
+                $filter['jurusan'],
                 $mapelIds,
                 self::PER_HALAMAN,
                 'kelas_page',
-                $guru
+                $guru,
+                $filter['cari']
             ),
             'perMapel' => $this->statistik->rekapPerMataPelajaranPaginated(
                 $filter['tahun_ajaran'],
                 $filter['semester'],
                 $filter['kelas'],
-                null,
+                $filter['jurusan'],
                 $mapelIds,
                 self::PER_HALAMAN,
                 'mapel_page',
-                $guru
+                $guru,
+                $filter['cari']
             ),
-            'perkembangan' => $this->statistik->perkembanganPeriode($filter['kelas'], null, $mapelIds, $guru),
+            'perkembangan' => $this->statistik->perkembanganPeriode(
+                $filter['kelas'],
+                $filter['jurusan'],
+                $mapelIds,
+                $guru,
+                $filter['cari']
+            ),
         ]);
     }
 
@@ -94,7 +107,7 @@ class RekapNilaiController extends Controller
             $filter['tahun_ajaran'],
             $filter['semester'],
             $filter['kelas'],
-            null,
+            $filter['jurusan'],
             $mapelIds,
             $filter['cari'],
             $guru
@@ -149,9 +162,10 @@ class RekapNilaiController extends Controller
             $filter['tahun_ajaran'],
             $filter['semester'],
             $filter['kelas'],
-            null,
+            $filter['jurusan'],
             $mapelIds,
-            $guru
+            $guru,
+            $filter['cari']
         );
 
         $baris = [];
@@ -193,9 +207,10 @@ class RekapNilaiController extends Controller
             $filter['tahun_ajaran'],
             $filter['semester'],
             $filter['kelas'],
-            null,
+            $filter['jurusan'],
             $mapelIds,
-            $guru
+            $guru,
+            $filter['cari']
         );
 
         $baris = [];
@@ -244,7 +259,7 @@ class RekapNilaiController extends Controller
      * periode berjalan supaya halaman tidak menampilkan angka dari periode yang
      * salah hanya karena satu isian salah ketik.
      *
-     * @return array{tahun_ajaran: string, semester: string, kelas: string, cari: string}
+     * @return array{tahun_ajaran: string, semester: string, kelas: string, jurusan: string, cari: string}
      */
     protected function filter(Request $request): array
     {
@@ -260,11 +275,16 @@ class RekapNilaiController extends Controller
         }
 
         $cari = $request->query('cari', $request->query('search', $request->query('q', '')));
+        $kelas = FilterKelas::urai(
+            (string) $request->query('kelas', ''),
+            (string) $request->query('jurusan', '')
+        );
 
         return [
             'tahun_ajaran' => $tahunAjaran,
             'semester' => $semester,
-            'kelas' => trim((string) $request->query('kelas', '')),
+            'kelas' => $kelas['kelas'],
+            'jurusan' => $kelas['jurusan'],
             'cari' => mb_substr(trim((string) $cari), 0, self::MAKS_CARI),
         ];
     }
@@ -275,7 +295,7 @@ class RekapNilaiController extends Controller
      *
      * @param  array<int, string>  $judulSeri
      * @param  array<int, array<int, mixed>>  $baris
-     * @param  array{tahun_ajaran: string, semester: string, kelas: string, cari: string}  $filter
+     * @param  array{tahun_ajaran: string, semester: string, kelas: string, jurusan: string, cari: string}  $filter
      * @param  array<int, int>  $textColumns  nomor kolom (1-based) yang dipaksa tetap teks
      */
     protected function unduh(
@@ -313,7 +333,7 @@ class RekapNilaiController extends Controller
         $bagian = [Periode::tahunAjaranLabel($filter['tahun_ajaran']), Periode::semesterLabel($filter['semester'])];
 
         if ($filter['kelas'] !== '') {
-            $bagian[] = 'Kelas '.$filter['kelas'];
+            $bagian[] = 'Kelas '.$filter['kelas'].($filter['jurusan'] !== '' ? ' · '.$filter['jurusan'] : '');
         }
 
         if ($filter['cari'] !== '') {

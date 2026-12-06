@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Support\PasswordPolicy;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -60,10 +62,27 @@ class PasswordSetupController extends Controller
 
         $validated = $validator->validated();
 
-        $user->update([
-            'password' => $validated['password'],
-            'must_change_password' => false,
-        ]);
+        $updated = DB::transaction(function () use ($user, $validated): bool {
+            $akun = User::query()
+                ->whereKey($user->getAuthIdentifier())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($akun->role === 'admin' || ! $akun->must_change_password) {
+                return false;
+            }
+
+            $akun->update([
+                'password' => $validated['password'],
+                'must_change_password' => false,
+            ]);
+
+            return true;
+        });
+
+        if (! $updated) {
+            return $this->notNeeded($request);
+        }
 
         app(ActivityLogger::class)->record(ActivityLog::TIPE_PASSWORD, 'Mengubah password pertama kali.', $user);
 
@@ -79,7 +98,7 @@ class PasswordSetupController extends Controller
             ]);
         }
 
-        return redirect()->route('password.setup')->with('success', 'Password berhasil diperbarui.');
+        return redirect()->to($redirect)->with('success', 'Password berhasil diperbarui.');
     }
 
     protected function dashboardByRole(?string $role): string

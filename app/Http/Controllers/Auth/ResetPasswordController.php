@@ -32,6 +32,7 @@ class ResetPasswordController extends Controller
             'token' => $token,
             'tokenRecord' => $record,
             'email' => $record->user?->email,
+            'loginRoute' => $record->user?->role === 'admin' ? route('admin.login') : route('login'),
         ]);
     }
 
@@ -132,6 +133,7 @@ class ResetPasswordController extends Controller
             'token' => $token,
             'tokenRecord' => null,
             'email' => null,
+            'loginRoute' => route('login'),
         ]);
     }
 }

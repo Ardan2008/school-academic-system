@@ -24,11 +24,15 @@ class JadwalPelajaran extends Model
 
     protected $table = 'jadwal';
 
-    /** Hari sekolah, Senin sampai Sabtu. Minggu tidak punya jadwal. */
-    public const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    /** Hari sekolah, Senin sampai Jumat. Sabtu dan Minggu tidak punya jadwal. */
+    public const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
 
     /** Hari efektif yang dipakai sewaktu konfigurasi belum menentukan hari aktif. */
-    public const HARI_AKTIF_UTAMA = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+    public const HARI_AKTIF_UTAMA = self::HARI;
+
+    public const STATUS_DRAFT = 'draft';
+
+    public const STATUS_PUBLISHED = 'published';
 
     protected $fillable = [
         'kelas',
@@ -41,7 +45,11 @@ class JadwalPelajaran extends Model
         'mata_pelajaran_id',
         'guru_id',
         'ruang',
+        'room_id',
         'sesi_id',
+        'status',
+        'published_at',
+        'published_by',
     ];
 
     protected function casts(): array
@@ -49,7 +57,10 @@ class JadwalPelajaran extends Model
         return [
             'mata_pelajaran_id' => 'integer',
             'guru_id' => 'integer',
+            'room_id' => 'integer',
             'sesi_id' => 'integer',
+            'published_by' => 'integer',
+            'published_at' => 'datetime',
         ];
     }
 
@@ -61,20 +72,54 @@ class JadwalPelajaran extends Model
             $jadwal->semester ??= $periode['semester'];
         });
 
-        static::created(function (JadwalPelajaran $jadwal) {
+        static::created(function (JadwalPelajaran $jadwal): void {
+            if (! $jadwal->isPublished()) {
+                return;
+            }
+
             app(NotifikasiAkademikService::class)->jadwalBerubah($jadwal, 'baru');
         });
 
-        static::updated(function (JadwalPelajaran $jadwal) {
+        static::updated(function (JadwalPelajaran $jadwal): void {
+            if (! $jadwal->isPublished()) {
+                return;
+            }
+
+            $berubah = array_keys($jadwal->getChanges());
+            $berarti = array_intersect($berubah, [
+                'kelas',
+                'jurusan',
+                'tahun_ajaran',
+                'semester',
+                'hari',
+                'jam_mulai',
+                'jam_selesai',
+                'mata_pelajaran_id',
+                'guru_id',
+                'ruang',
+                'sesi_id',
+                'status',
+            ]);
+
+            if ($berarti === []) {
+                return;
+            }
+
+            $aksi = (string) $jadwal->getOriginal('status') === self::STATUS_PUBLISHED ? 'diubah' : 'baru';
+
             app(NotifikasiAkademikService::class)->jadwalBerubah(
                 $jadwal,
-                'diubah',
+                $aksi,
                 $jadwal->getOriginal('kelas'),
                 $jadwal->getOriginal('jurusan')
             );
         });
 
-        static::deleted(function (JadwalPelajaran $jadwal) {
+        static::deleted(function (JadwalPelajaran $jadwal): void {
+            if (! $jadwal->isPublished()) {
+                return;
+            }
+
             app(NotifikasiAkademikService::class)->jadwalBerubah($jadwal, 'dihapus');
         });
     }
@@ -94,9 +139,34 @@ class JadwalPelajaran extends Model
         return $this->belongsTo(SesiJamBelajar::class, 'sesi_id');
     }
 
+    public function ruanganMaster(): BelongsTo
+    {
+        return $this->belongsTo(Ruangan::class, 'room_id');
+    }
+
     public function scopeHari(Builder $query, string $hari): Builder
     {
         return $query->where('hari', $hari);
+    }
+
+    public function scopePublished(Builder $query): Builder
+    {
+        return $query->where('status', self::STATUS_PUBLISHED);
+    }
+
+    public function scopeDraft(Builder $query): Builder
+    {
+        return $query->where('status', self::STATUS_DRAFT);
+    }
+
+    public function isPublished(): bool
+    {
+        return (string) $this->status === self::STATUS_PUBLISHED;
+    }
+
+    public function statusLabel(): string
+    {
+        return $this->isPublished() ? 'Dipublikasikan' : 'Draft';
     }
 
     /** Nama hari ini dalam bahasa Indonesia, null kalau hari Minggu. */
@@ -105,7 +175,7 @@ class JadwalPelajaran extends Model
         $tanggal = Waktu::zona($pada === null ? now() : Carbon::instance($pada));
         $iso = (int) $tanggal->format('N'); // 1 = Senin ... 7 = Minggu
 
-        return $iso >= 1 && $iso <= 6 ? self::HARI[$iso - 1] : null;
+        return $iso >= 1 && $iso <= count(self::HARI) ? self::HARI[$iso - 1] : null;
     }
 
     /** "07:30–09:00" untuk ditampilkan tanpa perlu mengolah jam di view. */
@@ -135,13 +205,18 @@ class JadwalPelajaran extends Model
                 $catatan[] = 'Hari '.$this->hari.' sedang dinonaktifkan.';
             }
 
-            if (! $jamBelajar->dalamRentang(
+            $rentang = $konfigurasi->rentang((string) $this->hari);
+
+            if ($rentang === null) {
+                $catatan[] = 'Hari '.$this->hari.' tidak termasuk hari operasional sekolah.';
+            } elseif (! $jamBelajar->dalamRentang(
                 $mulai,
                 $selesai,
-                $konfigurasi->jamMasukLabel(),
-                $konfigurasi->jamSelesaiLabel()
+                $rentang['mulai'],
+                $rentang['selesai']
             )) {
-                $catatan[] = 'Waktu ini berada di luar jam operasional sekolah.';
+                $catatan[] = 'Waktu ini berada di luar jam operasional '.$this->hari.' ('
+                    .$rentang['mulai'].'–'.$rentang['selesai'].').';
             }
         }
 

@@ -56,7 +56,7 @@
                         </p>
 
                         <p class="mt-2 text-xs leading-relaxed text-slate-400">
-                            Pilih role akunmu, lalu masuk dengan identitas yang terdaftar.
+                            Masuk sebagai Guru dengan NIP atau Siswa dengan NIS.
                         </p>
                     </div>
 
@@ -189,6 +189,19 @@
                             <p data-password-error class="mt-2 hidden text-xs text-red-500"></p>
                         </div>
 
+                        {{-- Peringatan attempts menjelang batas --}}
+                        <div
+                            id="attempt-warning"
+                            class="hidden rounded-xl border border-amber-200 bg-amber-50 p-3"
+                        >
+                            <div class="flex items-start gap-2.5">
+                                <span class="mt-0.5 shrink-0 text-amber-600">
+                                    <x-lucide-alert-triangle class="h-4 w-4" />
+                                </span>
+                                <p class="text-xs leading-relaxed text-amber-700" data-attempt-message></p>
+                            </div>
+                        </div>
+
                         {{-- Banner lockout (countdown real-time) --}}
                         <div
                             id="lockout-banner"
@@ -218,6 +231,11 @@
 
                         {{-- Data lockout dari server (agar countdown tetap aktif meski halaman di-refresh) --}}
                         <div id="initial-lock" class="hidden" data-lock="{{ json_encode($lock ?? null) }}"></div>
+
+                        <div class="min-w-0 overflow-x-auto" data-recaptcha-box>
+                            <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}" data-theme="light" data-size="normal"></div>
+                            <p data-recaptcha-error class="mt-2 hidden text-xs text-red-500"></p>
+                        </div>
 
                         <button
                             type="submit"
@@ -421,7 +439,7 @@
                             type="text"
                             id="forgot-identifier"
                             name="{{ $roles[$initialForgotRole]['field'] ?? 'nip' }}"
-                            placeholder="{{ $roles[$initialForgotRole]['placeholder'] ?? 'Masukkan NIP anda' }}"
+                            placeholder="{{ $roles[$initialForgotRole]['placeholder'] ?? 'Masukkan NIP Anda' }}"
                             required
                             autocomplete="off"
                             inputmode="numeric"
@@ -434,6 +452,11 @@
                     </div>
 
                     <p data-forgot-error class="mt-2 hidden text-xs text-red-500"></p>
+                </div>
+
+                <div class="min-w-0 overflow-x-auto" data-recaptcha-box>
+                    <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}" data-theme="light" data-size="normal"></div>
+                    <p data-recaptcha-error class="mt-2 hidden text-xs text-red-500"></p>
                 </div>
 
                 <button
@@ -453,46 +476,6 @@
             <p class="mt-4 text-center text-xs text-slate-400">
                 Password tidak pernah dikirim lewat email. Admin hanya mengirim tautan atur ulang.
             </p>
-        </div>
-    </div>
-
-    {{-- Popup Lupa Password (pengajuan tercatat) --}}
-    <div
-        id="forgot-password-success-modal"
-        data-open="false"
-        aria-hidden="true"
-        inert
-        class="auth-modal fixed inset-0 z-70 flex items-center justify-center p-4"
-    >
-        <div data-modal-backdrop class="auth-modal-backdrop absolute inset-0 bg-slate-900/50 backdrop-blur-sm"></div>
-
-        <div
-            data-modal-panel
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="forgot-password-success-title"
-            class="auth-modal-panel relative z-10 w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl sm:p-6"
-        >
-            <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                <x-lucide-mail-check class="h-5 w-5" />
-            </div>
-
-            <h3 id="forgot-password-success-title" class="text-base font-semibold text-slate-900">
-                Pengajuan Diterima
-            </h3>
-            <p data-forgot-success-text class="mt-1.5 text-sm leading-relaxed text-slate-500">
-                Pengajuan sudah kami teruskan ke admin sekolah. Mohon menunggu persetujuan.
-            </p>
-
-            <button
-                type="button"
-                data-modal-close
-                class="mt-5 w-full rounded-xl bg-blue-700 py-3 text-sm font-semibold text-white transition
-                       hover:bg-blue-800 focus-visible:outline-2
-                       focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:py-2.5"
-            >
-                Mengerti
-            </button>
         </div>
     </div>
 
@@ -590,8 +573,6 @@
         const forgotIdEl      = document.getElementById('forgot-identifier');
         const forgotIdLabel   = forgotForm.querySelector('[data-forgot-label]');
         const forgotErr       = forgotForm.querySelector('[data-forgot-error]');
-        const forgotSuccess   = document.getElementById('forgot-password-success-modal');
-        const forgotSuccessText = forgotSuccess.querySelector('[data-forgot-success-text]');
 
         // Definisi role dikirim dari server (App\Support\LoginIdentifier) supaya
         // nama field, label, dan aturan input selalu sama dengan backend.
@@ -602,8 +583,17 @@
             password: @json($passwordError),
         };
         const FORGOT_ENDPOINT = @json(route('auth.buat-password'));
+        const recaptchaMessage = 'Silakan selesaikan verifikasi keamanan terlebih dahulu.';
+        const resetRecaptcha = (form) => {
+            const widget = form.querySelector('.g-recaptcha');
+            if (widget && window.grecaptcha) {
+                const widgetId = widget.dataset.widgetId;
+                if (widgetId !== undefined) window.grecaptcha.reset(Number(widgetId));
+            }
+        };
+        document.querySelectorAll('.g-recaptcha').forEach((widget, index) => widget.dataset.widgetId = String(index));
 
-        const roleConfig = () => ROLES[roleEl.value] || ROLES.admin;
+        const roleConfig = () => ROLES[roleEl.value] || ROLES.guru;
 
         const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
         const isValidCode = (value) => /^[A-Za-z0-9\-\/]+$/.test(value);
@@ -631,9 +621,9 @@
 
         /* ---------- Role -> field identitas ---------- */
         const applyRole = (role, { clearValue = true, focus = false } = {}) => {
-            const cfg = ROLES[role] || ROLES.admin;
+            const cfg = ROLES[role] || ROLES.guru;
 
-            roleEl.value = ROLES[role] ? role : 'admin';
+            roleEl.value = ROLES[role] ? role : 'guru';
 
             identifierLabel.textContent = cfg.input_label;
             identifierEl.name = cfg.field;
@@ -668,7 +658,6 @@
             }
 
             // Role yang boleh mengajukan reset hanya Guru dan Siswa.
-            // Jika role sekarang adalah 'admin' atau tidak dikenal, default ke 'guru'.
             const targetRole = (role === 'siswa') ? 'siswa' : 'guru';
 
             if (forgotRoleEl.value !== targetRole) {
@@ -700,8 +689,28 @@
         const lockoutTimeEl   = document.querySelector('[data-lockout-time]');
         const lockoutBar      = document.querySelector('[data-lockout-bar]');
         const initialLockData = document.getElementById('initial-lock');
+        const attemptWarning  = document.getElementById('attempt-warning');
+        const attemptMessage  = attemptWarning.querySelector('[data-attempt-message]');
+        const attemptThreshold = @json(\App\Support\LoginLockout::THRESHOLD);
+        const cycleSize = attemptThreshold + 1;
 
         const lock = { active: false, total: 0, remaining: 0, timerId: null };
+
+        const renderAttemptWarning = (attempts) => {
+            const count = Math.max(0, Math.round(Number(attempts) || 0));
+            const inCycle = count % cycleSize;
+
+            if (inCycle !== attemptThreshold) {
+                attemptWarning.classList.add('hidden');
+                return;
+            }
+
+            attemptMessage.textContent =
+                `Percobaan login ke-${inCycle} dari ${attemptThreshold}. Percobaan berikutnya akan mengunci akun sementara.`;
+            attemptWarning.classList.remove('hidden');
+        };
+
+        renderAttemptWarning(@json($attempts ?? 0));
 
         const formatLockoutTime = (seconds) => {
             const h = Math.floor(seconds / 3600);
@@ -726,6 +735,7 @@
 
             if (lock.timerId) clearInterval(lock.timerId);
 
+            attemptWarning.classList.add('hidden');
             lockoutBanner.classList.remove('hidden');
             renderLockout();
 
@@ -860,6 +870,15 @@
         }
 
         const submitLogin = async () => {
+            const captchaToken = window.grecaptcha?.getResponse(Number(form.querySelector('.g-recaptcha')?.dataset.widgetId));
+            if (!captchaToken) {
+                const error = form.querySelector('[data-recaptcha-error]');
+                error.textContent = recaptchaMessage;
+                error.classList.remove('hidden');
+                closeModal(loading);
+                return;
+            }
+            form.querySelector('[data-recaptcha-error]')?.classList.add('hidden');
             try {
                 const res = await fetch(form.action, {
                     method: 'POST',
@@ -878,13 +897,19 @@
                 // Akun terkunci setelah percobaan gagal / masih dalam masa lockout ->
                 // aktifkan countdown dan nonaktifkan tombol login.
                 if (res.status === 429 || data?.data?.retry_after) {
+                    resetRecaptcha(form);
                     applyServerErrors(data?.errors);
-                    setLocked(data?.data?.retry_after || 30);
+                    const retryAfter = Number(data?.data?.retry_after)
+                        || Number(res.headers.get('Retry-After'))
+                        || 30;
+                    setLocked(retryAfter);
                     return;
                 }
 
                 if (!data || data.status !== 'success') {
                     applyServerErrors(data?.errors);
+                    resetRecaptcha(form);
+                    renderAttemptWarning(data?.data?.attempts || 0);
                     Swal.fire({
                         icon: 'error',
                         title: 'Login Gagal',
@@ -898,11 +923,13 @@
                 // menghapus kredensial lokal role lain di browser yang sama.
                 localStorage.setItem(`jwt_token_${data.data.role}`, data.data.token);
                 localStorage.setItem('jwt_token', data.data.token);
+                attemptWarning.classList.add('hidden');
 
                 const isSetupPassword = data.data.must_change_password;
 
                 await Swal.fire({
                     icon: 'success',
+                    saskansaTungguToast: true,
                     title: 'Login Berhasil!',
                     text: isSetupPassword
                         ? 'Silakan buat password baru untuk keamanan akunmu.'
@@ -915,6 +942,7 @@ showConfirmButton: false,
 
                 window.location.href = data.data.redirect;
             } catch (e) {
+                resetRecaptcha(form);
                 closeModal(loading);
 
                 Swal.fire({
@@ -1014,17 +1042,15 @@ showConfirmButton: false,
         });
 
         // Tutup semua modal terkait lupa password (tombol X / "Mengerti")
-        document.querySelectorAll('#forgot-password-modal [data-modal-close], #forgot-password-success-modal [data-modal-close]')
+        document.querySelectorAll('#forgot-password-modal [data-modal-close]')
             .forEach((btn) => {
                 btn.addEventListener('click', (e) => {
                     closeModal(e.target.closest('.auth-modal'));
                 });
             });
 
-        [forgotModal, forgotSuccess].forEach((modal) => {
-            modal.querySelector('[data-modal-backdrop]').addEventListener('click', () => {
-                closeModal(modal);
-            });
+        forgotModal.querySelector('[data-modal-backdrop]').addEventListener('click', () => {
+            closeModal(forgotModal);
         });
 
         forgotRoleEl.addEventListener('change', () => {
@@ -1069,7 +1095,16 @@ showConfirmButton: false,
             const payload = {
                 role: role,
                 [field]: forgotIdEl.value.trim(),
+                'g-recaptcha-response': window.grecaptcha?.getResponse(Number(forgotForm.querySelector('.g-recaptcha')?.dataset.widgetId)) || '',
             };
+
+            if (!payload['g-recaptcha-response']) {
+                const error = forgotForm.querySelector('[data-recaptcha-error]');
+                error.textContent = recaptchaMessage;
+                error.classList.remove('hidden');
+                return;
+            }
+            forgotForm.querySelector('[data-recaptcha-error]')?.classList.add('hidden');
 
             closeModal(forgotModal);
 
@@ -1101,11 +1136,18 @@ showConfirmButton: false,
                 const data = await res.json().catch(() => null);
 
                 if (!res.ok || !data || data.status !== 'success') {
+                    resetRecaptcha(forgotForm);
                     if (data?.errors) {
+                        const captchaError = data.errors['g-recaptcha-response']?.[0];
+                        if (captchaError) {
+                            const error = forgotForm.querySelector('[data-recaptcha-error]');
+                            error.textContent = captchaError;
+                            error.classList.remove('hidden');
+                        }
                         const errMsg = (field && data.errors[field]?.[0])
-                            || Object.values(data.errors)[0]?.[0]
+                            || (captchaError ? null : Object.values(data.errors)[0]?.[0])
                             || data.message;
-                        setFieldError(forgotIdEl, forgotErr, errMsg);
+                        if (!captchaError) setFieldError(forgotIdEl, forgotErr, errMsg);
                     }
 
                     Swal.fire({
@@ -1118,9 +1160,10 @@ showConfirmButton: false,
                     return;
                 }
 
-                forgotSuccessText.textContent = data.message;
-                openModal(forgotSuccess);
+                window.saskansaToast.success(data.message, 'Pengajuan Terkirim');
+                resetRecaptcha(forgotForm);
             } catch (e) {
+                resetRecaptcha(forgotForm);
                 Swal.fire({
                     icon: 'error',
                     title: 'Gagal Mengirim',
@@ -1128,6 +1171,7 @@ showConfirmButton: false,
                     confirmButtonText: 'Coba Lagi',
                 });
                 openModal(forgotModal);
+                resetRecaptcha(forgotForm);
             }
         };
     });
@@ -1156,5 +1200,7 @@ showConfirmButton: false,
         }
     </script>
 @endif
+
+<script src="https://www.google.com/recaptcha/api.js?hl=id" async defer></script>
 
 @endsection

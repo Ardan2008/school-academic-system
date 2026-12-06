@@ -4,7 +4,8 @@
 @section('subtitle', 'Dashboard Admin')
 
 @section('content')
-    <div id="mapel-page">
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
+    <div id="mapel-page" data-pagination-async>
 
         {{-- Kartu statistik --}}
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
@@ -157,7 +158,10 @@
             <div data-card-body class="divide-y divide-slate-100 overflow-hidden border-t border-slate-100 px-4 md:hidden"></div>
 
             {{-- Footer + pagination --}}
-            <x-ui.table-footer mini label="mapel" />
+            <div class="hidden" aria-hidden="true">
+                <x-ui.table-footer mini label="mapel" />
+            </div>
+            <x-ui.table-footer :paginator="$paginator" label="data" :tampilSelalu="true" />
         </div>
     </div>
 
@@ -247,8 +251,8 @@
                     <x-lucide-x class="h-4 w-4" />
                     Batal
                 </button>
-                <button type="submit" form="mapel-form" data-modal-save
-                    class="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-primary-60 px-6 text-sm font-medium text-white shadow-md shadow-primary-60/25 transition hover:bg-primary-70 active:scale-[.98] disabled:opacity-60 sm:flex-none">
+                <button type="submit" form="mapel-form" data-modal-save disabled
+                    class="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-primary-60 px-6 text-sm font-medium text-white shadow-md shadow-primary-60/25 transition hover:bg-primary-70 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none">
                     <x-lucide-save class="h-4 w-4" />
                     <span data-modal-save-text>Simpan</span>
                 </button>
@@ -578,9 +582,20 @@
     <script>
         (function () {
             // ===== Data dari PHP =====
-            const data = @json($mapelData);
+            let data = @json($mapelData);
+            let filters = @json($filters);
+            @php
+                $pagingData = [
+                    'current_page' => $paginator->currentPage(),
+                    'last_page' => $paginator->lastPage(),
+                    'first_item' => $paginator->firstItem(),
+                    'last_item' => $paginator->lastItem(),
+                    'total' => $paginator->total(),
+                ];
+            @endphp
+            let paging = @json($pagingData);
             let rows = (data.mapel || []).slice();
-            const perPage = 5;
+            const perPage = 10;
 
             const root = document.getElementById('mapel-page');
             const $ = (sel) => root.querySelector(sel);
@@ -591,7 +606,39 @@
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[c]));
 
-            const state = { q: '', isi: '', page: 1 };
+            const state = {
+                q: filters.q ?? '',
+                isi: filters.isi ?? '',
+                page: paging.current_page,
+            };
+
+            const paramsTanpaHalaman = () => {
+                const params = new URLSearchParams(window.location.search);
+                params.delete('page');
+
+                return params;
+            };
+
+            const aturParam = (params, key, value) => {
+                if (value) params.set(key, value);
+                else params.delete(key);
+            };
+
+            const navigasi = (params) => {
+                const query = params.toString();
+                const url = new URL(query ? `${location.pathname}?${query}` : location.pathname, location.href);
+                if (window.saskansaPagination?.navigasiHalamanAsync) {
+                    window.saskansaPagination.navigasiHalamanAsync({ url, root });
+                    return;
+                }
+                window.location.assign(url);
+            };
+
+            const bukaHalaman = (halaman) => {
+                const params = paramsTanpaHalaman();
+                if (halaman > 1) params.set('page', String(halaman));
+                navigasi(params);
+            };
 
             // ID yang baru saja diubah/ditambah, supaya barisnya bisa diberi FLASH
             let flashId = null;
@@ -724,33 +771,12 @@
                 sel.value = items.some((i) => i.nilai === current) ? current : '';
             };
 
-            function filtered() {
-                const q = state.q.trim().toLowerCase();
-
-                return rows.filter((m) => {
-                    if (state.isi === 'kosong' && m.dipakai) return false;
-                    if (state.isi === 'dipakai' && !m.dipakai) return false;
-
-                    if (q) {
-                        const haystack = [m.nama, m.kode]
-                            .filter((v) => v !== null && v !== undefined)
-                            .join(' ')
-                            .toLowerCase();
-                        if (!haystack.includes(q)) return false;
-                    }
-
-                    return true;
-                });
-            }
-
             // Satu baris penjelasan: berapa mapel yang tampil dan berapa pengampu.
             function syncSummary() {
-                const list = filtered();
-                const pengampu = list.reduce((t, m) => t + m.jumlah_pengampu, 0);
-                const kosong = list.filter((m) => !m.dipakai).length;
+                const ringkasan = data.filter_summary || { mapel: 0, pengampu: 0, kosong: 0 };
 
-                summaryEl.textContent = `${list.length} mapel, ${pengampu} guru pengampu. `
-                    + (kosong ? `${kosong} mapel belum diampu guru.` : 'Semua mapel sudah diampu guru.');
+                summaryEl.textContent = `${ringkasan.mapel} mapel, ${ringkasan.pengampu} guru pengampu. `
+                    + (ringkasan.kosong ? `${ringkasan.kosong} mapel belum diampu guru.` : 'Semua mapel sudah diampu guru.');
             }
 
             // ===== Halaman & pagination =====
@@ -770,13 +796,12 @@
             const IDLE   = 'hover:bg-slate-100 text-slate-600';
 
             function render(animate = true) {
-                const list  = filtered();
-                const total = list.length;
-                const last  = Math.max(1, Math.ceil(total / perPage));
-                state.page = Math.min(state.page, last);
-
-                const start = (state.page - 1) * perPage;
-                const slice = list.slice(start, start + perPage);
+                const list   = rows;
+                const total  = paging.total;
+                const last   = Math.max(1, Number(paging.last_page) || 1);
+                const halaman = Math.max(1, Number(paging.current_page) || 1);
+                const start  = (halaman - 1) * perPage;
+                const slice  = list;
 
                 tableBody.dataset.anim = animate ? 'on' : 'off';
                 cardBody.dataset.anim  = animate ? 'on' : 'off';
@@ -802,21 +827,22 @@
                     });
                 }
 
-                const from = total === 0 ? 0 : start + 1;
-                const to   = Math.min(state.page * perPage, total);
+                const from = Number(paging.first_item ?? 0) || 0;
+                const to   = Number(paging.last_item ?? 0) || 0;
                 info.textContent = `Menampilkan ${from}–${to} dari ${total} ${label}`;
 
-                pagesEl.innerHTML = pageList(state.page, last).map((n) => n === '...'
+                pagesEl.innerHTML = pageList(halaman, last).map((n) => n === '...'
                     ? '<span class="px-1 text-slate-400">...</span>'
-                    : `<button type="button" data-page="${n}" class="min-w-8 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-200 sm:min-w-0 sm:py-1 ${n === state.page ? ACTIVE : IDLE}">${n}</button>`
+                    : `<button type="button" data-page="${n}" class="min-w-8 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-200 sm:min-w-0 sm:py-1 ${n === halaman ? ACTIVE : IDLE}">${n}</button>`
                 ).join('');
 
-                prevBtn.disabled = state.page === 1;
-                nextBtn.disabled = state.page === last;
+                prevBtn.disabled = halaman <= 1;
+                nextBtn.disabled = halaman >= last;
             }
 
             // Angka statistik ikut berubah setiap mapel disimpan / dihapus
             function updateStats() {
+                return;
                 const set = (key, val) => {
                     const el = root.querySelector(`[data-stat="${key}"]`);
                     if (!el) return;
@@ -844,7 +870,7 @@
                     { nilai: 'kosong', teks: 'Belum diampu' },
                 ], 'Semua Kondisi');
 
-                state.isi = isiEl.value;
+                isiEl.value = state.isi || '';
             }
 
             // ===== Event =====
@@ -878,26 +904,16 @@
 
             filterPanel.querySelector('[data-filter-done]').addEventListener('click', (e) => {
                 e.stopPropagation();
-                // Terapkan pilihan baru ke data
-                state.isi = isiEl.value;
-                state.page = 1;
-                syncBadge();
-                syncSummary();
-                render();
+                const params = paramsTanpaHalaman();
+                aturParam(params, 'q', searchEl.value.trim());
+                aturParam(params, 'isi', isiEl.value);
                 setPanel(false);
+                navigasi(params);
             });
 
             filterPanel.querySelector('[data-filter-reset]').addEventListener('click', (e) => {
                 e.stopPropagation();
-                // Reset langsung: semua filter & pencarian dikosongkan tanpa perlu menekan "Terapkan".
-                searchEl.value = '';
-                isiEl.value = '';
-                Object.assign(state, { q: '', isi: '', page: 1 });
-                refreshFilters();
-                syncSearchClear();
-                syncBadge();
-                syncSummary();
-                render();
+                navigasi(new URLSearchParams());
             });
 
             document.addEventListener('click', (e) => {
@@ -917,39 +933,38 @@
             const syncSearchClear = () => clearBtn.classList.toggle('hidden', searchEl.value.length === 0);
 
             searchEl.addEventListener('input', () => {
-                state.q = searchEl.value;
-                state.page = 1;
                 syncSearchClear();
-                syncBadge();
-                syncSummary();
-                render(false);
             });
 
             searchEl.addEventListener('keydown', (e) => {
                 if (e.key !== 'Enter') return;
                 e.preventDefault();
-                render();
+
+                const params = paramsTanpaHalaman();
+                aturParam(params, 'q', searchEl.value.trim());
+                navigasi(params);
             });
 
             clearBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 searchEl.value = '';
-                state.q = '';
-                state.page = 1;
                 syncSearchClear();
-                syncBadge();
-                syncSummary();
-                render();
+
+                const params = paramsTanpaHalaman();
+                params.delete('q');
+                navigasi(params);
                 searchEl.focus();
             });
 
-            // Filter disimpan sebagai draf dan diterapkan saat "Terapkan"; pencarian (state.q) langsung.
-
-            prevBtn.addEventListener('click', () => { state.page--; render(); });
-            nextBtn.addEventListener('click', () => { state.page++; render(); });
+            prevBtn.addEventListener('click', () => {
+                if (paging.current_page > 1) bukaHalaman(Number(paging.current_page) - 1);
+            });
+            nextBtn.addEventListener('click', () => {
+                if (paging.current_page < paging.last_page) bukaHalaman(Number(paging.current_page) + 1);
+            });
             pagesEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-page]');
-                if (btn) { state.page = Number(btn.dataset.page); render(); }
+                if (btn) bukaHalaman(Number(btn.dataset.page));
             });
 
             // ===== Modal tambah/ubah =====
@@ -1126,15 +1141,35 @@
                 if (moveFocus) confirmBtns[index].focus();
             };
 
+            const isDangerConfirm = (title, text) => /hapus|keluar|reset|hapus permanen|batalkan/i.test(`${title} ${text}`);
+            const applyConfirmVariant = (danger) => {
+                confirm.dataset.variant = danger ? 'danger' : 'safe';
+                const iconWrap = confirm.querySelector('[data-confirm-icon-wrap], .mx-auto.mb-4');
+                if (iconWrap) {
+                    iconWrap.classList.toggle('bg-red-50', danger);
+                    iconWrap.classList.toggle('text-red-600', danger);
+                    iconWrap.classList.toggle('bg-blue-50', !danger);
+                    iconWrap.classList.toggle('text-primary-60', !danger);
+                    iconWrap.classList.toggle('text-blue-600', !danger);
+                }
+                confirmYes.classList.toggle('bg-red-600', danger);
+                confirmYes.classList.toggle('hover:bg-red-700', danger);
+                confirmYes.classList.toggle('focus-visible:outline-red-700', danger);
+                confirmYes.classList.toggle('bg-primary-60', !danger);
+                confirmYes.classList.toggle('hover:bg-primary-70', !danger);
+                confirmYes.classList.toggle('focus-visible:outline-primary-70', !danger);
+            };
             const openConfirm = ({ title, text }) => {
                 confirmTitle.textContent = title;
                 confirmText.textContent  = text;
                 confirmReturnFocus = document.activeElement;
+                const danger = isDangerConfirm(title, text);
+                applyConfirmVariant(danger);
 
                 confirm.removeAttribute('inert');
                 confirm.setAttribute('aria-hidden', 'false');
                 requestAnimationFrame(() => { confirm.dataset.open = 'true'; });
-                setTimeout(() => setConfirmNavIndex(1), 30);
+                setTimeout(() => setConfirmNavIndex(danger ? 0 : 1), 30);
             };
 
             const closeConfirm = () => {
@@ -1457,13 +1492,42 @@
                 }
             });
 
-            // ===== Jalankan =====
-            const urlQ = new URLSearchParams(window.location.search).get('q') || new URLSearchParams(window.location.search).get('search');
-            if (urlQ) {
-                state.q = urlQ;
-                searchEl.value = urlQ;
+            const terapkanPayload = (muatan) => {
+                data = muatan.data;
+                filters = muatan.filters;
+                paging = muatan.paging;
+                rows = (data.mapel || []).slice();
+
+                Object.assign(state, {
+                    q: filters.q ?? '',
+                    isi: filters.isi ?? '',
+                    page: paging.current_page,
+                });
+
+                searchEl.value = state.q;
                 syncSearchClear();
+                refreshFilters();
+                render();
+                syncBadge();
+            };
+
+            const daftarkanPagination = () => {
+                window.saskansaPagination?.daftarkanHalamanAsync(
+                    root,
+                    { data: 'data', filters: 'filters', paging: 'paging' },
+                    terapkanPayload
+                );
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', daftarkanPagination, { once: true });
+            } else {
+                daftarkanPagination();
             }
+
+            // ===== Jalankan =====
+            searchEl.value = state.q;
+            syncSearchClear();
             refreshFilters();
             render();
             syncBadge();

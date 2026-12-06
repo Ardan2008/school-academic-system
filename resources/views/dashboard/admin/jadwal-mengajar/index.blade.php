@@ -16,7 +16,13 @@
                 $nama => collect($itemsTampil)->where('hari', $nama)->values()->all(),
             ])
             ->all();
+        $perHariTimeline = collect($hariAktif)
+            ->mapWithKeys(fn (string $nama) => [
+                $nama => collect($itemsTimeline)->where('hari', $nama)->values()->all(),
+            ])
+            ->all();
         $jsonItems = json_encode($itemsTampil, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $jsonTimelineItems = json_encode($itemsTimeline, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $jsonSemuaItems = json_encode($analysis['items'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $jsonHari = json_encode($hariAktif, JSON_UNESCAPED_UNICODE);
         $jsonSesi = json_encode(
@@ -32,17 +38,6 @@
         $jsonTanggal = json_encode($tanggalPekan, JSON_UNESCAPED_UNICODE);
         $jsonBentrok = json_encode($bentrokGroups, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $jsonSaran = json_encode($saran, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $statsTampil = collect($stats)->map(function (array $stat) use ($itemsTampil, $hariIni): array {
-            $stat['value'] = match ($stat['key']) {
-                'total' => count($itemsTampil),
-                'kelas' => collect($itemsTampil)->pluck('rombel_key')->filter()->unique()->count(),
-                'mapel' => collect($itemsTampil)->pluck('mapel_id')->filter()->unique()->count(),
-                'guru' => collect($itemsTampil)->pluck('guru_id')->filter()->unique()->count(),
-                default => $stat['value'],
-            };
-
-            return $stat;
-        })->all();
         $adaMasalah = count($saran) > 0 || count($bentrokGroups) > 0 || count($catatanPerhatian) > 0;
         $jumlahKonflik = collect($bentrokGroups)->sum(fn (array $grup): int => count($grup['konflik'] ?? []));
         $jenisBentrok = collect($bentrokGroups)
@@ -52,6 +47,7 @@
             ))
             ->unique()
             ->implode(', ');
+        $jumlahDraft = collect($items)->where('status_publish', 'draft')->count();
         $queryExport = array_filter([
             'tahun_ajaran' => $periode['tahun_ajaran'],
             'semester' => $periode['semester'],
@@ -59,8 +55,9 @@
             'rombel' => $filters['rombel'],
             'mapel_id' => $filters['mapel_id'] > 0 ? $filters['mapel_id'] : null,
             'ruang' => $filters['ruang'],
-            'hari' => $hari,
+            'hari' => $filters['hari'],
             'status' => $filters['status'],
+            'status_publish' => $filters['status_publish'],
             'cari' => $filters['cari'],
         ], fn ($nilai) => $nilai !== null && $nilai !== '');
     @endphp
@@ -69,12 +66,16 @@
          class="jadwal-guru-page"
          data-jadwal-page
          data-role="admin"
+         data-sudut-pandang="guru"
+         data-konfirmasi-popup="standar"
          data-dashboard
-          data-tahun-ajaran="{{ $periode['tahun_ajaran'] }}"
-          data-semester="{{ $periode['semester'] }}"
-          data-store-url="{{ route($routeNames['store']) }}"
-          data-update-template="{{ route($routeNames['update'], '__ID__') }}"
+         data-master-tidak-lengkap="{{ implode('|', $masterTidakLengkap) }}"
+         data-tahun-ajaran="{{ $periode['tahun_ajaran'] }}"
+         data-semester="{{ $periode['semester'] }}"
+         data-store-url="{{ route($routeNames['store']) }}"
+         data-update-template="{{ route($routeNames['update'], '__ID__') }}"
          data-intent-url="{{ route($routeNames['intent']) }}"
+         data-penugasan-url-template="{{ route('dashboard.admin.data-guru.penugasan', ['user' => '__ID__']) }}"
          data-buka-modal="{{ ($bukaModal || $errors->any()) ? '1' : '0' }}"
          data-errors-any="{{ $errors->any() ? '1' : '0' }}"
          data-mode-awal="{{ $formJadwal ? 'edit' : 'tambah' }}"
@@ -87,8 +88,10 @@
          data-old-rombel="{{ old('rombel', '') }}"
          data-jam-masuk="{{ $jamOperasional['mulai'] }}"
          data-jam-selesai="{{ $jamOperasional['selesai'] }}"
-         data-items="{{ $jsonItems }}"
-         data-semua-items="{{ $jsonSemuaItems }}"
+          data-items="{{ $jsonItems }}"
+          data-timeline-items="{{ $jsonTimelineItems }}"
+          data-semua-items="{{ $jsonSemuaItems }}"
+
          data-hari-aktif="{{ $jsonHari }}"
          data-sesi="{{ $jsonSesi }}"
          data-tanggal="{{ $jsonTanggal }}"
@@ -101,24 +104,45 @@
          data-week-start="{{ $pekanStartIso }}">
 
         @if (session('success'))
-            <div data-flash-toast class="hidden">{{ session('success') }}</div>
+            <div data-flash-success="{{ session('success') }}" class="hidden"></div>
         @endif
 
-        <div class="jg-controls flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        @if (session('error'))
+            <div data-flash-error="{{ session('error') }}" class="hidden"></div>
+        @elseif ($errors->any())
+            <div data-flash-error="{{ $errors->first() }}" class="hidden"></div>
+        @endif
+
+        @if (session('warning'))
+            <div data-flash-warning="{{ session('warning') }}" class="hidden"></div>
+        @endif
+
+        @if ($masterTidakLengkap !== [])
+            <div class="jg-card mt-4 border border-[#F3B7B1] px-4 py-3.5 text-xs leading-relaxed" style="background:#FDECEC; color:#A3261C;" role="status">
+                <p class="font-bold">Data master belum lengkap, sehingga jadwal belum dapat dibuat.</p>
+                <p class="mt-1">Lengkapi terlebih dahulu: {{ implode(', ', $masterTidakLengkap) }}.</p>
+            </div>
+        @endif
+
+        <div class="jg-controls">
             <div>
                 <p class="jg-eyebrow">Periode Pembelajaran</p>
-                <button type="button" class="jg-btn jg-btn-outline mt-1.5" data-periode-button aria-label="Periode pembelajaran {{ $periodeLabel }}">
+                <button type="button" class="jg-btn jg-btn-outline mt-2" data-periode-button aria-label="Periode pembelajaran {{ $periodeLabel }}">
                     <x-lucide-calendar-days class="h-4 w-4 text-[var(--jg-blue)]" aria-hidden="true" />
                     {{ $periodeLabel }}
                 </button>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <x-ui.page-header-divider class="flex flex-wrap items-center justify-end gap-2.5">
                 <div class="jg-segmented" role="group" aria-label="Pilihan tampilan jadwal">
                     <button type="button" class="jg-seg" data-view-pilih="minggu" aria-pressed="true">Minggu</button>
                     <button type="button" class="jg-seg" data-view-pilih="hari" aria-pressed="false">Hari</button>
                     <button type="button" class="jg-seg" data-view-pilih="daftar" aria-pressed="false">Daftar</button>
                 </div>
+                <button type="button" class="jg-btn jg-btn-outline" data-publikasikan-semua @disabled($jumlahDraft === 0)>
+                    <x-lucide-send class="h-4 w-4" aria-hidden="true" />
+                    Publikasikan Draft ({{ $jumlahDraft }})
+                </button>
                 <button type="button"
                         id="jadwal-ekspor"
                         data-ekspor
@@ -126,28 +150,33 @@
                         aria-live="polite"
                         data-export-url="{{ route($routeNames['export'], $queryExport) }}"
                         title="Unduh seluruh jadwal mengajar sesuai filter dalam format Excel"
-                        class="jg-ekspor relative inline-flex h-10 shrink-0 items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-lg border border-blue-300 bg-white px-4 text-xs font-medium text-primary-60 transition hover:bg-blue-50 sm:h-9 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60">
-                    <span data-ekspor-kilau class="jg-ekspor-kilau" aria-hidden="true"></span>
-                    <x-lucide-download data-ekspor-ikon="idle" class="jg-ekspor-ikon h-4 w-4" aria-hidden="true" />
-                    <svg data-ekspor-ikon="muat" class="jg-ekspor-ikon h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                        class="ekspor relative inline-flex h-10 items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-lg border border-blue-300 bg-white px-4 text-xs font-medium text-primary-60 transition hover:bg-blue-50 sm:h-9 sm:text-sm">
+                    <span data-ekspor-kilau class="ekspor-kilau" aria-hidden="true"></span>
+                    <x-lucide-download data-ekspor-ikon="idle" class="ekspor-ikon h-4 w-4" aria-hidden="true" />
+                    <svg data-ekspor-ikon="muat" class="ekspor-ikon h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
                         <path d="M21 12a9 9 0 1 1-6.219-8.56" />
                     </svg>
-                    <x-lucide-check data-ekspor-ikon="sukses" class="jg-ekspor-ikon h-4 w-4" aria-hidden="true" />
+                    <x-lucide-check data-ekspor-ikon="sukses" class="ekspor-ikon h-4 w-4" aria-hidden="true" />
                     <span data-ekspor-label>Export Excel</span>
                 </button>
                 <button type="button" class="jg-btn jg-btn-primary" data-tambah-jadwal-trigger @disabled(! $bisaTambah)>
                     <x-lucide-plus class="h-4 w-4" aria-hidden="true" />
                     Tambah Jadwal
                 </button>
-            </div>
+                <a href="{{ route('dashboard.admin.pengelolaan-jadwal.index', ['tahun_ajaran' => $periode['tahun_ajaran'], 'semester' => $periode['semester']]) }}"
+                   class="jg-btn jg-btn-outline">
+                    <x-lucide-settings-2 class="h-4 w-4" aria-hidden="true" />
+                    Pengelolaan Jadwal Pelajaran
+                </a>
+            </x-ui.page-header-divider>
         </div>
 
-        <form method="GET" action="{{ route($routeNames['index']) }}" class="jg-card mt-4 p-4">
+        <form method="GET" action="{{ route($routeNames['index']) }}" class="jg-card mt-4 p-4 sm:p-5">
             <input type="hidden" name="tahun_ajaran" value="{{ $periode['tahun_ajaran'] }}">
             <input type="hidden" name="semester" value="{{ $periode['semester'] }}">
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="jg-toolbar-filter grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div>
-                    <label for="filter-guru" class="mb-1.5 block text-xs font-bold jg-title">Guru</label>
+                    <label for="filter-guru" class="mb-2 block text-xs font-bold jg-title">Guru</label>
                     <select id="filter-guru" name="guru_id" class="jg-select w-full">
                         <option value="">Semua guru</option>
                         @foreach ($guruOptions as $opsiGuru)
@@ -156,7 +185,7 @@
                     </select>
                 </div>
                 <div>
-                    <label for="filter-mapel" class="mb-1.5 block text-xs font-bold jg-title">Mata pelajaran</label>
+                    <label for="filter-mapel" class="mb-2 block text-xs font-bold jg-title">Mata pelajaran</label>
                     <select id="filter-mapel" name="mapel_id" class="jg-select w-full">
                         <option value="">Semua mata pelajaran</option>
                         @foreach ($mapelOptions as $opsiMapel)
@@ -165,16 +194,18 @@
                     </select>
                 </div>
                 <div>
-                    <label for="filter-rombel" class="mb-1.5 block text-xs font-bold jg-title">Rombel</label>
-                    <select id="filter-rombel" name="rombel" class="jg-select w-full">
-                        <option value="">Semua rombel</option>
-                        @foreach ($rombelOptions as $opsiRombel)
-                            <option value="{{ $opsiRombel['value'] }}" @selected($filters['rombel'] === $opsiRombel['value'])>{{ $opsiRombel['label'] }}</option>
-                        @endforeach
-                    </select>
+                    <label for="filter-rombel-trigger" class="mb-2 block text-xs font-bold jg-title">Rombel</label>
+                    <x-ui.kelas-selector id="filter-rombel"
+                                         name="rombel"
+                                         title=""
+                                         placeholder="Semua rombel"
+                                         wrapper-class="w-full"
+                                         select-class="jg-select w-full"
+                                         :options="$rombelOptions"
+                                         :selected="$filters['rombel']" />
                 </div>
                 <div>
-                    <label for="filter-hari" class="mb-1.5 block text-xs font-bold jg-title">Hari</label>
+                    <label for="filter-hari" class="mb-2 block text-xs font-bold jg-title">Hari</label>
                     <select id="filter-hari" name="hari" class="jg-select w-full">
                         <option value="">Semua hari</option>
                         @foreach ($hariAktif as $namaHari)
@@ -183,11 +214,16 @@
                     </select>
                 </div>
                 <div>
-                    <label for="filter-ruang" class="mb-1.5 block text-xs font-bold jg-title">Ruang</label>
-                    <input id="filter-ruang" type="text" name="ruang" value="{{ $filters['ruang'] }}" placeholder="Contoh: R.123" class="jg-input w-full">
+                    <label for="filter-ruang" class="mb-2 block text-xs font-bold jg-title">Ruang</label>
+                    <select id="filter-ruang" name="ruang" class="jg-select w-full">
+                        <option value="">Semua ruang</option>
+                        @foreach ($ruangOptions as $ruangOpsional)
+                            <option value="{{ $ruangOpsional }}" @selected($filters['ruang'] === (string) $ruangOpsional)>{{ $ruangOpsional }}</option>
+                        @endforeach
+                    </select>
                 </div>
                 <div>
-                    <label for="filter-status" class="mb-1.5 block text-xs font-bold jg-title">Status</label>
+                    <label for="filter-status" class="mb-2 block text-xs font-bold jg-title">Status</label>
                     <select id="filter-status" name="status" class="jg-select w-full">
                         <option value="">Semua status</option>
                         <option value="sesuai" @selected($filters['status'] === 'sesuai')>Sesuai</option>
@@ -196,37 +232,45 @@
                         <option value="luar" @selected($filters['status'] === 'luar')>Di luar sesi</option>
                     </select>
                 </div>
-                <div class="sm:col-span-2 xl:col-span-2">
-                    <label for="filter-cari" class="mb-1.5 block text-xs font-bold jg-title">Cari</label>
-                    <div class="flex gap-2">
-                        <input id="filter-cari" type="search" name="cari" value="{{ $filters['cari'] }}" placeholder="Cari mata pelajaran, guru, kelas, atau ruang..." class="jg-input w-full" data-cari="utama">
+                <div>
+                    <label for="filter-publikasi" class="mb-2 block text-xs font-bold jg-title">Publikasi</label>
+                    <select id="filter-publikasi" name="status_publish" class="jg-select w-full">
+                        <option value="">Semua publikasi</option>
+                        <option value="draft" @selected($filters['status_publish'] === 'draft')>Draft</option>
+                        <option value="published" @selected($filters['status_publish'] === 'published')>Dipublikasikan</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="filter-periode" class="mb-2 block text-xs font-bold jg-title">Periode lain</label>
+                    <select id="filter-periode" class="jg-select w-full" onchange="if (this.value) { const [a, s] = this.value.split('|'); document.querySelector('input[name=tahun_ajaran]').value = a; document.querySelector('input[name=semester]').value = s; this.form.submit(); }">
+                        <option value="">Pilih periode</option>
+                        @foreach ($periodeOptions as $opsiPeriode)
+                            <option value="{{ $opsiPeriode['tahun_ajaran'] }}|{{ $opsiPeriode['semester'] }}"
+                                @selected($opsiPeriode['tahun_ajaran'] === $periode['tahun_ajaran'] && $opsiPeriode['semester'] === $periode['semester'])>
+                                {{ $opsiPeriode['label'] }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="sm:col-span-2 xl:col-span-4">
+                    <label for="filter-cari" class="mb-2 block text-xs font-bold jg-title">Cari</label>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+                        <input id="filter-cari" type="search" name="cari" value="{{ $filters['cari'] }}" placeholder="Cari mata pelajaran, guru, kelas, atau ruang..." class="jg-input w-full min-w-0" data-cari="utama">
                         <button type="submit" class="jg-btn jg-btn-outline shrink-0" data-cari-terapkan>Terapkan</button>
                     </div>
                 </div>
             </div>
-            <div class="mt-3 flex flex-wrap items-center gap-2">
-                <label for="filter-periode" class="text-xs font-bold jg-title">Periode lain</label>
-                <select id="filter-periode" class="jg-select jg-compact-select" onchange="if (this.value) { const [a, s] = this.value.split('|'); document.querySelector('input[name=tahun_ajaran]').value = a; document.querySelector('input[name=semester]').value = s; this.form.submit(); }">
-                    <option value="">Pilih periode</option>
-                    @foreach ($periodeOptions as $opsiPeriode)
-                        <option value="{{ $opsiPeriode['tahun_ajaran'] }}|{{ $opsiPeriode['semester'] }}"
-                            @selected($opsiPeriode['tahun_ajaran'] === $periode['tahun_ajaran'] && $opsiPeriode['semester'] === $periode['semester'])>
-                            {{ $opsiPeriode['label'] }}
-                        </option>
-                    @endforeach
-                </select>
-            </div>
         </form>
 
-        <div class="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-            @foreach ($statsTampil as $stat)
-                <div class="jg-card p-4" data-reveal>
-                    <div class="flex items-start justify-between gap-2">
+        <div class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            @foreach ($stats as $stat)
+                <div class="jg-card flex h-full min-h-[104px] flex-col justify-between p-4 sm:p-5" data-reveal>
+                    <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
-                            <p class="jg-eyebrow truncate">{{ $stat['label'] }}</p>
+                            <p class="jg-eyebrow leading-snug">{{ $stat['label'] }}</p>
                             <p class="jg-stat-value mt-2" data-stat="{{ $stat['key'] }}" data-count="{{ $stat['value'] }}">{{ $stat['value'] }}</p>
                         </div>
-                        <span class="jg-stat-icon shrink-0" style="background:{{ $stat['latar'] }}; color:{{ $stat['warna'] }};">
+                        <span class="jg-stat-icon mt-0.5 shrink-0" style="background:{{ $stat['latar'] }}; color:{{ $stat['warna'] }};">
                             <x-dynamic-component :component="'lucide-'.$stat['icon']" class="h-5 w-5" aria-hidden="true" />
                         </span>
                     </div>
@@ -267,16 +311,14 @@
             </div>
         @endif
 
-        @if (($mode ?? 'guru') === 'admin')
-            <div class="jg-card mt-5 flex flex-col items-center justify-center px-6 py-14 text-center jg-cari-kosong"
-                 data-cari-kosong-global hidden>
-                <x-lucide-search class="h-7 w-7" aria-hidden="true" />
-                <h2 class="mt-4 text-base font-bold jg-title">Jadwal tidak ditemukan</h2>
-                <p class="mt-1.5 max-w-md text-xs leading-relaxed jg-muted">
-                    Tidak ada jadwal yang cocok dengan kata kunci pencarian. Coba gunakan kata kunci lain.
-                </p>
-            </div>
-        @endif
+        <div class="jg-card mt-5 flex flex-col items-center justify-center px-6 py-14 text-center jg-cari-kosong"
+             data-cari-kosong-global hidden>
+            <x-lucide-search class="h-7 w-7" aria-hidden="true" />
+            <h2 class="mt-4 text-base font-bold jg-title">Jadwal tidak ditemukan</h2>
+            <p class="mt-1.5 max-w-md text-xs leading-relaxed jg-muted">
+                Tidak ada jadwal yang cocok dengan kata kunci pencarian. Coba gunakan kata kunci lain.
+            </p>
+        </div>
 
         @if (empty($items))
             <div class="jg-card mt-5 flex flex-col items-center justify-center px-6 py-14 text-center" data-cari-konten>
@@ -284,9 +326,7 @@
                     <x-lucide-calendar-days class="h-7 w-7" aria-hidden="true" />
                 </span>
                 <h2 class="mt-4 text-base font-bold jg-title">Tidak Ada Jadwal</h2>
-                <p class="mt-1.5 max-w-md text-xs leading-relaxed jg-muted">
-                    Tidak ada jadwal yang cocok dengan filter pada periode ini.
-                </p>
+                <p class="mt-1.5 max-w-md text-xs leading-relaxed jg-muted">Tidak ada jadwal yang cocok dengan filter pada periode ini.</p>
                 <button type="button" class="jg-btn jg-btn-primary mt-4" data-tambah-jadwal-trigger @disabled(! $bisaTambah)>
                     <x-lucide-plus class="h-4 w-4" aria-hidden="true" />
                     Tambah Jadwal
@@ -302,8 +342,8 @@
                         'mode' => 'admin',
                     ])
                     @include('dashboard.guru.jadwal-pelajaran.partials.hari', [
-                        'items' => $itemsTampil,
-                        'perHariTampil' => $perHariTampil,
+                        'items' => $itemsTimeline,
+                        'perHariTampil' => $perHariTimeline,
                         'hariAwal' => $hari ?? '',
                         'bisaKelola' => true,
                         'mode' => 'admin',
@@ -316,11 +356,12 @@
                         'mode' => 'admin',
                     ])
                     @include('dashboard.guru.jadwal-pelajaran.partials.mobile', [
-                        'items' => $itemsTampil,
-                        'perHariTampil' => $perHariTampil,
+                        'items' => $itemsTimeline,
+                        'perHariTampil' => $perHariTimeline,
                         'hariAwal' => $hari ?? '',
                         'bisaKelola' => true,
                         'mode' => 'admin',
+                        'tampilkanDistribusi' => false,
                     ])
                 </div>
 
@@ -328,6 +369,7 @@
                     @include('dashboard.guru.jadwal-pelajaran.partials.panel-kanan', [
                         'items' => $itemsTampil,
                         'mode' => 'admin',
+                        'tampilkanDistribusi' => false,
                     ])
                 </aside>
             </div>
@@ -339,9 +381,10 @@
             'bisaKelola' => true,
             'mode' => 'admin',
         ])
-        @if (($mode ?? 'admin') === 'admin')
-            @include('dashboard.admin.jadwal-mengajar.partials.bentrok')
-        @endif
-        @include('dashboard.admin.jadwal-mengajar.partials.form', ['items' => $itemsTampil])
+        @include('dashboard.admin.pengelolaan-jadwal.partials.bentrok')
+        @include('dashboard.admin.pengelolaan-jadwal.partials.form', [
+            'items' => $itemsTampil,
+            'halamanJadwalMengajar' => true,
+        ])
     </div>
 @endsection

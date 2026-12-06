@@ -429,8 +429,40 @@ class GuruInputNilaiTest extends TestCase
             ->getContent();
 
         $this->assertMatchesRegularExpression('/id="nilai-mapel-tampil"(?=[^>]*value="[^"]*Matematika")(?=[^>]*disabled)(?=[^>]*tabindex="-1")(?=[^>]*cursor-not-allowed)(?=[^>]*select-none)/', $html);
-        $this->assertMatchesRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapel->id.'">/', $html);
-        $this->assertDoesNotMatchRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapelLain->id.'">/', $html);
+        $this->assertMatchesRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapel->id.'"(?:\s[^>]*)?>/', $html);
+        $this->assertDoesNotMatchRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapelLain->id.'"(?:\s[^>]*)?>/', $html);
+    }
+
+    public function test_dropdown_kelas_hanya_memiliki_satu_label(): void
+    {
+        $guru = $this->guru();
+        $mapel = $this->mapel('Matematika');
+        $kelas = KelasRombel::create(['jurusan' => self::JURUSAN, 'kelas' => '12-1']);
+        $this->siswa('12-1');
+        $this->tetapkan($guru, $mapel, $kelas);
+
+        $sumber = (string) file_get_contents(base_path('resources/views/dashboard/guru/input-nilai/index.blade.php'));
+        $html = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.input-nilai.index'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('>Kelas</span>', $html);
+        $this->assertStringContainsString('data-ks-label>Pilih Kelas<', $html);
+        $this->assertStringNotContainsString('id="nilai-kelas-title"', $html);
+        $this->assertStringNotContainsString('class="ks-title">Pilih Kelas<', $html);
+        $this->assertMatchesRegularExpression('/<x-ui\.kelas-selector id="nilai-kelas"\s+mode="form"\s+title=""\s+placeholder="Pilih Kelas"/', $sumber);
+    }
+
+    public function test_deteksi_perubahan_nilai_menormalkan_format_angka(): void
+    {
+        $sumber = (string) file_get_contents(base_path('resources/views/dashboard/guru/input-nilai/index.blade.php'));
+
+        $this->assertStringContainsString('const angkaAtauKosong = (nilai) => {', $sumber);
+        $this->assertStringContainsString('const nilaiSekarang = angkaAtauKosong(b.nilai);', $sumber);
+        $this->assertStringContainsString('const kkmSekarang = angkaAtauKosong(b.kkm);', $sumber);
+        $this->assertStringContainsString('b.nilaiEl.value = nilaiTersimpan;', $sumber);
+        $this->assertStringContainsString('b.kkmEl.value = kkmTersimpan;', $sumber);
     }
 
     public function test_payload_kelas_semua_memetakan_mapel_ke_kelasnya(): void
@@ -496,5 +528,113 @@ class GuruInputNilaiTest extends TestCase
         $this->actingAs($guru, 'guru')
             ->get(route('dashboard.guru.input-nilai.index', ['mapel_id' => $fisika->id]))
             ->assertForbidden();
+    }
+
+    public function test_store_menerima_desimal_koma_dan_beberapa_siswa_dan_tetap_tersimpan_setelah_reload(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika');
+        $siswa1 = $this->siswa('12-1', self::JURUSAN, 'Siswa Satu');
+        $siswa2 = $this->siswa('12-1', self::JURUSAN, 'Siswa Dua');
+        $periode = Periode::periodeSekarang();
+
+        $this->actingAs($guru, 'guru')
+            ->postJson(route('dashboard.guru.input-nilai.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'tahun_ajaran' => $periode['tahun_ajaran'],
+                'semester' => $periode['semester'],
+                'kelas' => '12-1',
+                'jurusan' => self::JURUSAN,
+                'nilai' => [
+                    $this->payloadNilai($siswa1->id, '77,7', '75'),
+                    $this->payloadNilai($siswa2->id, '92,50', '75,5'),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.disimpan', 2);
+
+        $this->assertDatabaseHas('nilai', [
+            'user_id' => $siswa1->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'nilai' => 77.7,
+            'kkm' => 75.0,
+        ]);
+        $this->assertDatabaseHas('nilai', [
+            'user_id' => $siswa2->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'nilai' => 92.5,
+            'kkm' => 75.5,
+        ]);
+
+        // Pastikan setelah reload halaman Input Nilai, data terbaru dari database muncul.
+        $payload = $this->payloadHalaman($guru);
+        $tersimpan = collect($payload['nilai'])->keyBy('user_id');
+
+        $this->assertSame(77.7, (float) $tersimpan[$siswa1->id]['nilai']);
+        $this->assertSame(92.5, (float) $tersimpan[$siswa2->id]['nilai']);
+    }
+
+    public function test_store_validasi_rentang_nol_sampai_seratus_dan_format_tidak_sah(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika');
+        $siswa = $this->siswa('12-1');
+        $periode = Periode::periodeSekarang();
+
+        // Batas bawah 0 dan batas atas 100 harus diterima.
+        $this->actingAs($guru, 'guru')
+            ->postJson(route('dashboard.guru.input-nilai.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'tahun_ajaran' => $periode['tahun_ajaran'],
+                'semester' => $periode['semester'],
+                'kelas' => '12-1',
+                'jurusan' => self::JURUSAN,
+                'nilai' => [$this->payloadNilai($siswa->id, 0, 100)],
+            ])
+            ->assertOk();
+
+        $this->actingAs($guru, 'guru')
+            ->postJson(route('dashboard.guru.input-nilai.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'tahun_ajaran' => $periode['tahun_ajaran'],
+                'semester' => $periode['semester'],
+                'kelas' => '12-1',
+                'jurusan' => self::JURUSAN,
+                'nilai' => [$this->payloadNilai($siswa->id, 100, 75)],
+            ])
+            ->assertOk();
+
+        // Nilai negatif dan format tidak valid ditolak.
+        foreach (['-1', '100,01', '77,7,7', 'abc'] as $tidakSah) {
+            $this->actingAs($guru, 'guru')
+                ->postJson(route('dashboard.guru.input-nilai.store'), [
+                    'mata_pelajaran_id' => $mapel->id,
+                    'tahun_ajaran' => $periode['tahun_ajaran'],
+                    'semester' => $periode['semester'],
+                    'kelas' => '12-1',
+                    'jurusan' => self::JURUSAN,
+                    'nilai' => [$this->payloadNilai($siswa->id, $tidakSah, 75)],
+                ])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('nilai.0.nilai');
+        }
+    }
+
+    public function test_hanya_tombol_simpan_bawah_terhubung_ke_change_detection(): void
+    {
+        $changeJs = (string) file_get_contents(base_path('resources/js/change-detection.js'));
+        $blade = (string) file_get_contents(base_path('resources/views/dashboard/guru/input-nilai/index.blade.php'));
+
+        $this->assertStringContainsString('const kontrol = { sibuk: false, sinkron };', $changeJs);
+        $this->assertStringNotContainsString('const kontrol = { sibuk: Boolean(tombol.disabled), sinkron };', $changeJs);
+
+        $this->assertStringNotContainsString('id="nilai-save"', $blade);
+        $this->assertStringContainsString('id="nilai-save-bottom"', $blade);
+        $this->assertSame(1, substr_count($blade, 'type="submit" id="nilai-save-bottom"'));
+        $this->assertStringContainsString("save: '#nilai-save-bottom'", $blade);
+        $this->assertStringNotContainsString("save: '#nilai-save, #nilai-save-bottom'", $blade);
+        $this->assertStringContainsString('inputmode="decimal"', $blade);
+        $this->assertStringContainsString('novalidate', $blade);
     }
 }

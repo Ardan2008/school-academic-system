@@ -74,6 +74,8 @@
             window.addEventListener('pagehide', close);
 
             document.querySelectorAll('a[data-loading-link]').forEach((link) => {
+                if (link.hasAttribute('data-pagination-link') || link.hasAttribute('data-pagination-filter')) return;
+                if (link.closest('[data-pagination-region], [data-pagination-async]')) return;
                 link.addEventListener('click', (e) => {
                     e.preventDefault();
                     open(link.dataset.loadingText || 'Membuka Halaman...');
@@ -82,6 +84,8 @@
             });
 
             document.querySelectorAll('a[data-loading-back]').forEach((link) => {
+                if (link.hasAttribute('data-pagination-link') || link.hasAttribute('data-pagination-filter')) return;
+                if (link.closest('[data-pagination-region], [data-pagination-async]')) return;
                 link.addEventListener('click', (e) => {
                     e.preventDefault();
                     open(link.dataset.loadingText || 'Kembali...');

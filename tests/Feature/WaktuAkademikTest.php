@@ -29,6 +29,15 @@ class WaktuAkademikTest extends TestCase
         $this->assertSame('Selasa', JadwalPelajaran::hariIni());
     }
 
+    public function test_hari_ini_null_pada_akhir_pekan(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-01-10 07:00:00', 'Asia/Jakarta'));
+        $this->assertNull(JadwalPelajaran::hariIni());
+
+        Carbon::setTestNow(Carbon::parse('2026-01-11 07:00:00', 'Asia/Jakarta'));
+        $this->assertNull(JadwalPelajaran::hariIni());
+    }
+
     public function test_label_deadline_memakai_zona_wib_bukan_utc(): void
     {
         // Selasa 06:30 WIB, tenggat Selasa 08:00 WIB (masih hari yang sama di WIB).

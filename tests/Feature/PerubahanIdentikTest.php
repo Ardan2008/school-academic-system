@@ -183,11 +183,15 @@ class PerubahanIdentikTest extends TestCase
     {
         $admin = $this->admin();
         $konfigurasi = JamBelajarKonfigurasi::query()->firstOrFail();
+        $seninKamis = $konfigurasi->rentangGrup(JamBelajarKonfigurasi::GRUP_SENIN_KAMIS);
+        $jumat = $konfigurasi->rentangGrup(JamBelajarKonfigurasi::GRUP_JUMAT);
         $payload = [
-            'jam_masuk' => substr((string) $konfigurasi->jam_masuk, 0, 5),
-            'jam_selesai' => substr((string) $konfigurasi->jam_selesai, 0, 5),
+            'jam_masuk_senin_kamis' => $seninKamis['mulai'],
+            'jam_selesai_senin_kamis' => $seninKamis['selesai'],
+            'jam_masuk_jumat' => $jumat['mulai'],
+            'jam_selesai_jumat' => $jumat['selesai'],
             'keterangan' => $konfigurasi->keterangan,
-            'hari_aktif' => $konfigurasi->hari_aktif ?? ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+            'hari_aktif' => $konfigurasi->hari_aktif ?? JamBelajarKonfigurasi::HARI_OPERASIONAL,
         ];
         $updatedAt = $konfigurasi->updated_at;
 

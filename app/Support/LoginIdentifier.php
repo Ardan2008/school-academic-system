@@ -40,7 +40,7 @@ class LoginIdentifier
         'guru' => [
             'field' => 'nip',
             'label' => 'NIP',
-            'placeholder' => 'Masukkan NIP anda',
+            'placeholder' => 'Masukkan NIP Anda',
             'autocomplete' => 'off',
             'input_mode' => 'numeric',
             'maxlength' => 30,
@@ -53,7 +53,7 @@ class LoginIdentifier
         'siswa' => [
             'field' => 'nis',
             'label' => 'NIS',
-            'placeholder' => 'Masukkan NIS anda',
+            'placeholder' => 'Masukkan NIS Anda',
             'autocomplete' => 'off',
             'input_mode' => 'numeric',
             'maxlength' => 30,
@@ -70,9 +70,16 @@ class LoginIdentifier
      */
     public const RESETTABLE_ROLES = ['guru', 'siswa'];
 
+    public const PORTAL_ROLES = ['guru', 'siswa'];
+
     public static function roles(): array
     {
         return array_keys(self::MAP);
+    }
+
+    public static function portalRoles(): array
+    {
+        return self::PORTAL_ROLES;
     }
 
     public static function supports(?string $role): bool
@@ -185,11 +192,15 @@ class LoginIdentifier
     /**
      * Ringkasan untuk dropdown role di frontend.
      */
-    public static function frontendPayload(): array
+    public static function frontendPayload(?array $only = null): array
     {
         $payload = [];
 
         foreach (self::MAP as $role => $config) {
+            if ($only !== null && ! in_array($role, $only, true)) {
+                continue;
+            }
+
             $payload[$role] = [
                 'label' => ucfirst($role),
                 'field' => $config['field'],

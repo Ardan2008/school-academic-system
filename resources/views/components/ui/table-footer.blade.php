@@ -1,9 +1,10 @@
-@props(['paginator' => null, 'label' => 'data', 'ringkasan' => null, 'mini' => false])
+@props(['paginator' => null, 'label' => 'data', 'ringkasan' => null, 'mini' => false, 'tampilSelalu' => false])
 
 @php
-    // Paginasi server hanya muncul bila lebih dari satu halaman. Paginasi mini
-    // tetap dirender lalu disembunyikan skrip bila ternyata hanya satu halaman.
-    $adaPaginasi = $mini || ($paginator && method_exists($paginator, 'hasPages') && $paginator->hasPages());
+    // Paginasi server biasanya hanya muncul bila lebih dari satu halaman.
+    // Halaman master-data memakai tampil-selalu agar ringkasan "Menampilkan ..."
+    // tetap terlihat walaupun jumlah datanya tidak lebih dari satu halaman.
+    $adaPaginasi = $mini || $tampilSelalu || ($paginator && method_exists($paginator, 'hasPages') && $paginator->hasPages());
 @endphp
 
 @if ($ringkasan || $adaPaginasi)

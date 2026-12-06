@@ -91,6 +91,7 @@
 @endphp
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     <div id="dashboard-guru" data-dashboard class="space-y-5 sm:space-y-6">
         <x-dashboard.animations />
 
@@ -171,7 +172,7 @@
                     </div>
                 </div>
 
-                <div data-region="kelas-tertinggi" data-reveal style="--d: .3s" class="min-w-0 lg:col-span-1">
+                <div data-region="kelas-tertinggi" data-pagination-region="guru-kelas-tertinggi" data-reveal style="--d: .3s" class="min-w-0 lg:col-span-1">
                     <div class="flex h-full min-w-0 flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
                         <div class="flex items-center justify-between gap-3 p-4 sm:p-5">
                             <div class="min-w-0">
@@ -221,14 +222,14 @@
                             </table>
                         </div>
 
-                        <x-ui.table-footer :paginator="$kelasTertinggi" label="kelas" />
+                        <x-ui.table-footer :paginator="$kelasTertinggi" label="kelas" :tampilSelalu="true" />
                     </div>
                 </div>
             </div>
 
             {{-- Baris 2: rekap per kelas (2/3) + siswa perlu perhatian (1/3) --}}
             <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
-                <div data-region="kelas" data-reveal style="--d: .35s" class="flex flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60 lg:col-span-2">
+                <div data-region="kelas" data-pagination-region="guru-kelas" data-reveal style="--d: .35s" class="flex flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60 lg:col-span-2">
                     <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                         <div class="min-w-0">
                             <h3 class="text-sm font-semibold text-slate-900">Rekap per Kelas</h3>
@@ -280,10 +281,10 @@
                         </table>
                     </div>
 
-                    <x-ui.table-footer :paginator="$perKelas" label="kelas" />
+                    <x-ui.table-footer :paginator="$perKelas" label="kelas" :tampilSelalu="true" />
                 </div>
 
-                <div data-region="perhatian" data-reveal style="--d: .4s" class="flex flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
+                <div data-region="perhatian" data-pagination-region="guru-perhatian" data-reveal style="--d: .4s" class="flex flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
                     <div class="flex items-center justify-between gap-3 p-4 sm:p-5">
                         <div class="min-w-0">
                             <h3 class="text-sm font-semibold text-slate-900">Perlu Perhatian</h3>
@@ -312,11 +313,11 @@
                         @endforelse
                     </div>
 
-                    <x-ui.table-footer :paginator="$perluPerhatian" label="siswa" />
+                    <x-ui.table-footer :paginator="$perluPerhatian" label="siswa" :tampilSelalu="true" />
                 </div>
             </div>
 
-            <div data-region="siswa" data-reveal style="--d: .45s" class="rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
+            <div data-region="siswa" data-pagination-region="guru-siswa" data-reveal style="--d: .45s" class="rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
                 <div class="flex items-center justify-between gap-3 p-4 sm:p-5">
                     <div class="min-w-0">
                         <h3 class="text-sm font-semibold text-slate-900">Data Siswa</h3>
@@ -378,9 +379,7 @@
                     </table>
                 </div>
 
-                @if ($daftarSiswa->isNotEmpty())
-                    <x-ui.table-footer :paginator="$daftarSiswa" label="siswa" />
-                @endif
+                <x-ui.table-footer :paginator="$daftarSiswa" label="siswa" :tampilSelalu="true" />
             </div>
         @endif
     </div>

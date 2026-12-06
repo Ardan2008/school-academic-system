@@ -10,6 +10,7 @@ use App\Models\PasswordResetToken;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\PasswordResetService;
+use App\Support\ServerPagination;
 use Illuminate\Http\Request;
 
 /**
@@ -20,6 +21,8 @@ use Illuminate\Http\Request;
  */
 class PengajuanResetPasswordController extends Controller
 {
+    use ServerPagination;
+
     public function index(Request $request)
     {
         $statuses = [
@@ -60,10 +63,11 @@ class PengajuanResetPasswordController extends Controller
             });
         }
 
-        $requests = $query
-            ->orderByDesc('created_at')
-            ->paginate(15)
-            ->withQueryString();
+        $requests = $this->paginateServer(
+            $query->orderByDesc('created_at'),
+            $request,
+            10,
+        );
 
         // Hitung jumlah semua status dalam satu query.
         $counts = array_fill_keys($statuses, 0);

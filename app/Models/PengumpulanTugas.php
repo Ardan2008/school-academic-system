@@ -6,6 +6,7 @@ use App\Services\NotifikasiAkademikService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Catatan pengumpulan tugas oleh satu siswa.
@@ -69,5 +70,10 @@ class PengumpulanTugas extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function lampiran(): HasMany
+    {
+        return $this->hasMany(LampiranPengumpulanTugas::class, 'pengumpulan_tugas_id');
     }
 }

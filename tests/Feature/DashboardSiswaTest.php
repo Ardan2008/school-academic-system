@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\JadwalPelajaran;
 use App\Models\MataPelajaran;
 use App\Models\Nilai;
+use App\Models\Notification;
 use App\Models\PengumpulanTugas;
 use App\Models\Pengumuman;
 use App\Models\Tugas;
@@ -165,5 +166,67 @@ class DashboardSiswaTest extends TestCase
             ->assertSee('Lihat Tugas')
             ->assertSee('status=menunggu', false)
             ->assertSee('status=terlambat', false);
+
+        $res->assertSee('Menampilkan 1–2 dari 2 tugas', false)
+            ->assertDontSee('data-pagination-link', false);
+    }
+
+    public function test_notifikasi_terbaru_berpaginasi_lima_per_halaman(): void
+    {
+        $siswa = User::factory()->siswa('12-1')->create();
+
+        foreach (range(1, 6) as $i) {
+            Notification::create([
+                'user_id' => $siswa->id,
+                'role' => 'siswa',
+                'type' => Notification::TIPE_PENGUMUMAN,
+                'title' => 'Notifikasi Uji '.$i,
+                'message' => 'Isi notifikasi '.$i,
+                'icon' => 'bell',
+            ]);
+        }
+
+        $halamanSatu = $this->actingAs($siswa)->get(route('dashboard.siswa.index'));
+        $halamanSatu->assertOk()
+            ->assertSee('data-pagination-region="siswa-notifikasi"', false)
+            ->assertSee('data-pagination-link', false)
+            ->assertSee('Menampilkan 1–5 dari 6 notifikasi', false);
+
+        $halamanDua = $this->actingAs($siswa)->get(route('dashboard.siswa.index', ['notifikasi_page' => 2]));
+        $halamanDua->assertOk()
+            ->assertSee('Menampilkan 6–6 dari 6 notifikasi', false);
+
+        $this->assertSame(5, substr_count($halamanSatu->getContent(), 'Notifikasi Uji '));
+        $this->assertSame(1, substr_count($halamanDua->getContent(), 'Notifikasi Uji '));
+    }
+
+    public function test_aktivitas_terbaru_menampilkan_info_tanpa_navigasi_saat_data_kurang(): void
+    {
+        $mapel = MataPelajaran::factory()->create(['nama' => 'Matematika']);
+        $guru = User::factory()->guru()->create(['mata_pelajaran' => 'Matematika']);
+        $siswa = User::factory()->siswa('12-1')->create([
+            'jurusan' => 'Rekayasa Perangkat Lunak',
+        ]);
+        $tugas = Tugas::create([
+            'kelas' => '12-1',
+            'jurusan' => 'Rekayasa Perangkat Lunak',
+            'mata_pelajaran_id' => $mapel->id,
+            'guru_id' => $guru->id,
+            'judul' => 'Tugas Selesai',
+            'deadline' => now()->addDay(),
+        ]);
+
+        PengumpulanTugas::create([
+            'tugas_id' => $tugas->id,
+            'user_id' => $siswa->id,
+            'dikumpulkan_at' => now()->subHour(),
+            'status' => PengumpulanTugas::STATUS_DIKUMPULKAN,
+        ]);
+
+        $res = $this->actingAs($siswa)->get(route('dashboard.siswa.index'));
+
+        $res->assertOk()
+            ->assertSee('Menampilkan 1–1 dari 1 aktivitas', false)
+            ->assertDontSee('data-pagination-link', false);
     }
 }

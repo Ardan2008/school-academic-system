@@ -34,7 +34,7 @@ class SimultaneousLoginTest extends TestCase
         ]);
 
         // Session 1: Admin logs in
-        $adminRes = $this->post(route('login.store'), [
+        $adminRes = $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@sekolah.sch.id',
             'password' => 'AdminPass123',
@@ -163,7 +163,11 @@ class SimultaneousLoginTest extends TestCase
                 $this->defaultCookies = [config('session.cookie') => $cookie];
             }
 
-            $response = $this->post(route('login.store'), $credentials);
+            $route = ($credentials['role'] ?? '') === 'admin'
+                ? route('admin.login.store')
+                : route('login.store');
+
+            $response = $this->post($route, $credentials);
             $response->assertRedirect($redirect);
 
             $cookie = $response->getCookie(config('session.cookie'))->getValue();
@@ -215,7 +219,7 @@ class SimultaneousLoginTest extends TestCase
         $useSession($cookie);
         $logout = $this->post(route('logout'), ['role' => 'admin']);
 
-        $logout->assertRedirect(route('login'))
+        $logout->assertRedirect(route('admin.login'))
             ->assertSessionHas('logged_out_role', 'admin')
             ->assertSessionHas('jwt_token_siswa')
             ->assertSessionHas('jwt_token')
@@ -268,7 +272,7 @@ class SimultaneousLoginTest extends TestCase
             ->assertSessionHas('url.intended', route('dashboard'));
 
         // Login sebagai admin pada sesi browser ini.
-        $adminRes = $this->post(route('login.store'), [
+        $adminRes = $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@sekolah.sch.id',
             'password' => 'AdminPass123',
@@ -337,7 +341,7 @@ class SimultaneousLoginTest extends TestCase
         ]);
 
         // Login admin, lalu guru, lalu siswa pada SATU sesi browser (cookie sama).
-        $res = $this->post(route('login.store'), [
+        $res = $this->post(route('admin.login.store'), [
             'role' => 'admin', 'email' => 'admin@sekolah.sch.id', 'password' => 'AdminPass123',
         ]);
         $res->assertRedirect(route('dashboard.admin.index'));

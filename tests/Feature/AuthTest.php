@@ -15,7 +15,8 @@ class AuthTest extends TestCase
     {
         $this->get(route('login'))
             ->assertOk()
-            ->assertSee('Selamat Datang Kembali');
+            ->assertSee('Selamat Datang Kembali')
+            ->assertSee('saskansaTungguToast: true', false);
     }
 
     public function test_login_fails_with_wrong_credentials(): void
@@ -25,7 +26,7 @@ class AuthTest extends TestCase
             'password' => 'admin123',
         ]);
 
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@example.com',
             'password' => 'admin123',
@@ -48,7 +49,7 @@ class AuthTest extends TestCase
 
         // Setelah login, tujuannya harus dashboard khusus role (bukan /dashboard
         // generik) agar identitas role menempel pada URL tab.
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@example.com',
             'password' => 'admin123',
@@ -81,7 +82,7 @@ class AuthTest extends TestCase
             'role' => 'admin',
         ]);
 
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@example.com',
             'password' => 'admin123',
@@ -97,7 +98,7 @@ class AuthTest extends TestCase
             'role' => 'admin',
         ]);
 
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@example.com',
             'password' => 'admin123',
@@ -127,7 +128,7 @@ class AuthTest extends TestCase
             ->post(route('password.setup.store'), [
                 'password' => 'Rahasia123',
                 'password_confirmation' => 'Rahasia123',
-            ])->assertRedirect(route('password.setup'));
+            ])->assertRedirect(route('dashboard.siswa.index'));
 
         $user->refresh();
 
@@ -190,7 +191,8 @@ class AuthTest extends TestCase
         $this->actingAs($newGuru)
             ->get(route('password.setup'))
             ->assertOk()
-            ->assertSee('Buat Password');
+            ->assertSee('Buat Password')
+            ->assertSee('saskansaTungguToast: true', false);
     }
 
     public function test_password_setup_store_returns_json_for_ajax_requests(): void
@@ -259,5 +261,14 @@ class AuthTest extends TestCase
             ->assertRedirect(route('login'));
 
         $this->assertGuest();
+    }
+
+    public function test_forgot_password_uses_existing_toast_component(): void
+    {
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('window.saskansaToast.success(data.message, \'Pengajuan Terkirim\')', false)
+            ->assertSee('title: \'Gagal Mengirim\'', false)
+            ->assertDontSee('forgot-password-success-modal', false);
     }
 }

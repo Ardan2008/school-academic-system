@@ -45,6 +45,8 @@
         <p class="mt-0.5 text-xs text-slate-400 sm:text-sm">Kelola informasi profil dan akun anda</p>
     </div>
 
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
+
     <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
 
         {{-- ============ Informasi Profil ============ --}}
@@ -73,7 +75,7 @@
                                     <x-lucide-upload class="h-4 w-4" />
                                     Upload Foto
                                 </label>
-                                <input id="profile-photo-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden">
+                                <input id="profile-photo-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden" data-change-ignore>
                                 <button type="button" id="profile-photo-delete" class="{{ $photoUrl ? '' : 'hidden' }} inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50">
                                     <x-lucide-trash-2 class="h-4 w-4" />
                                     Hapus Foto
@@ -149,7 +151,8 @@
                             <button
                                 type="submit"
                                 id="profile-save-btn"
-                                class="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-primary-60 px-4 text-xs font-medium text-white shadow-md shadow-primary-60/25 transition hover:bg-primary-70 sm:h-9 sm:flex-none"
+                                disabled
+                                class="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-primary-60 px-4 text-xs font-medium text-white shadow-md shadow-primary-60/25 transition hover:bg-primary-70 disabled:cursor-not-allowed disabled:bg-slate-300 sm:h-9 sm:flex-none"
                             >
                                 <x-lucide-save class="h-4 w-4" />
                                 Simpan
@@ -311,19 +314,19 @@
                        focus-visible:outline-offset-2 focus-visible:outline-slate-400
                        sm:py-2.5"
             >
-                Tidak
+                Batal
             </button>
             <button
                 type="button"
                 data-confirm-yes
                 data-key-nav
-                class="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-semibold
-                       text-white transition hover:bg-blue-700
+                class="flex-1 rounded-xl bg-primary-60 py-3 text-sm font-semibold
+                       text-white transition hover:bg-primary-70
                        focus-visible:outline-2
-                       focus-visible:outline-offset-2 focus-visible:outline-blue-700
-                       sm:py-2.5"
+                       focus-visible:outline-offset-2 focus-visible:outline-primary-70
+                       disabled:cursor-not-allowed disabled:opacity-60 sm:py-2.5"
             >
-                Ya, Simpan
+                <span data-pwd-confirm-label>Ya, Simpan</span>
             </button>
         </div>
         {{-- Petunjuk keyboard hanya relevan di layar besar --}}
@@ -515,6 +518,7 @@
                     <button
                         type="submit"
                         id="profile-edit-modal-save"
+                        disabled
                         class="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary-60 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-70 active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:active:scale-100"
                     >
                         <x-lucide-save class="h-4 w-4" />
@@ -627,8 +631,10 @@
             const photoDeleteUrl = @json($photoDeleteUrl);
 
             const setBusy = (btn, busy) => {
+                if (!btn) return;
                 btn.disabled = busy;
                 btn.classList.toggle('opacity-60', busy);
+                btn.classList.toggle('cursor-not-allowed', busy);
             };
 
             const errorText = (data) =>
@@ -956,10 +962,12 @@
 
             photoDelete?.addEventListener('click', async () => {
                 if (!photoDeleteUrl || cropSaving) return;
-                const confirm = window.saskansaUi?.confirm
-                    ? await window.saskansaUi.confirm({
+                const confirm = window.saskansaUi?.confirmDelete
+                    ? await window.saskansaUi.confirmDelete({
                         title: 'Hapus Foto Profil',
                         text: 'Foto profil akan dihapus dan diganti dengan inisial. Lanjutkan?',
+                        confirmButtonText: 'Ya, Hapus Foto',
+                        cancelButtonText: 'Batal',
                     })
                     : window.confirm('Hapus foto profil?');
                 if (!confirm) return;
@@ -996,6 +1004,7 @@
             const locked = form?.querySelectorAll('[data-locked]') ?? [];
             const editAsModal = {{ $editAsModal ? 'true' : 'false' }};
             const canEdit = updateUrl !== '' && form && viewActions && (!editAsModal ? !!editActions : true);
+            kontrolPerubahanProfil = canEdit ? window.saskansaChange?.bind?.(form, { save: '#profile-save-btn' }) : null;
 
             const lockedOn = ['bg-slate-100', 'border-transparent', 'text-slate-500', 'cursor-not-allowed'];
             const lockedOff = ['bg-white', 'border-slate-200', 'text-slate-800'];
@@ -1019,13 +1028,17 @@
                     editActions.classList.toggle('flex', on);
                 }
 
-                if (on) editable[0]?.focus();
+                if (on) {
+                kontrolPerubahanProfil?.snapshot();
+                    editable[0]?.focus();
+                }
             };
 
             if (!editAsModal) $('profile-edit-btn')?.addEventListener('click', () => setEditing(true));
 
             $('profile-cancel-btn')?.addEventListener('click', () => {
                 form?.reset();
+                            kontrolPerubahanProfil?.snapshot();
                 setEditing(false);
             });
 
@@ -1048,10 +1061,11 @@
                     });
                     const data = await res.json().catch(() => ({}));
 
-                    if (res.ok && data.status === 'success') {
-                        editable.forEach((el) => { el.defaultValue = el.value; });
-                        setEditing(false);
-                        Swal.fire({ icon: 'success', title: 'Berhasil', text: data.message || 'Profil berhasil diperbarui.' });
+                        if (res.ok && data.status === 'success') {
+                            editable.forEach((el) => { el.defaultValue = el.value; });
+                            kontrolPerubahanProfil?.snapshot();
+                            setEditing(false);
+                            Swal.fire({ icon: 'success', title: 'Berhasil', text: data.message || 'Profil berhasil diperbarui.' });
                     } else {
                         Swal.fire({ icon: 'error', title: 'Gagal', text: errorText(data) });
                     }
@@ -1067,9 +1081,11 @@
                 const editModal = $('profile-edit-modal');
                 const editModalForm = $('profile-edit-modal-form');
                 const editSave = $('profile-edit-modal-save');
+                kontrolPerubahanModal = editModalForm ? window.saskansaChange?.bind?.(editModalForm, { save: '#profile-edit-modal-save' }) : null;
 
                 const openEditModal = () => {
                     if (!editModal) return;
+                    kontrolPerubahanModal?.snapshot();
                     editModal.removeAttribute('inert');
                     editModal.setAttribute('aria-hidden', 'false');
                     document.body.classList.add('overflow-hidden');
@@ -1079,6 +1095,8 @@
 
                 const closeEditModal = () => {
                     if (!editModal) return;
+                    editModalForm?.reset();
+                    kontrolPerubahanModal?.snapshot();
                     editModal.dataset.open = 'false';
                     editModal.setAttribute('aria-hidden', 'true');
                     document.body.classList.remove('overflow-hidden');
@@ -1113,6 +1131,8 @@
                         const data = await res.json().catch(() => ({}));
 
                         if (res.ok && data.status === 'success') {
+                            editable.forEach((el) => { el.defaultValue = el.value; });
+                            kontrolPerubahanModal?.snapshot();
                             closeEditModal();
                             await Swal.fire({ icon: 'success', title: 'Berhasil', text: data.message || 'Profil berhasil diperbarui.' });
                             window.location.reload();
@@ -1222,10 +1242,17 @@
             /* ---------- Popup konfirmasi simpan password ---------- */
             const pwdConfirm = $('password-confirm-modal');
             const pwdConfirmYes = pwdConfirm.querySelector('[data-confirm-yes]');
+            const pwdConfirmLabel = pwdConfirm.querySelector('[data-pwd-confirm-label]');
             const pwdConfirmNo = pwdConfirm.querySelector('[data-confirm-no]');
             const pwdNavBtns = [pwdConfirmNo, pwdConfirmYes];
-            let pwdNavIndex = 1;
+            let pwdNavIndex = 0;
+            let pwdSubmitting = false;
 
+            const setPwdSubmitting = (value) => {
+                pwdSubmitting = value;
+                pwdNavBtns.forEach((btn) => { btn.disabled = value; });
+                if (pwdConfirmLabel) pwdConfirmLabel.textContent = value ? 'Memproses...' : 'Ya, Simpan';
+            };
             const setPwdNavIndex = (index, moveFocus = true) => {
                 pwdNavIndex = index;
                 pwdNavBtns.forEach((btn, i) => {
@@ -1238,10 +1265,11 @@
                 pwdConfirm.removeAttribute('inert');
                 pwdConfirm.setAttribute('aria-hidden', 'false');
                 requestAnimationFrame(() => { pwdConfirm.dataset.open = 'true'; });
-                setPwdNavIndex(1);
+                setPwdNavIndex(0);
             };
 
             const closePwdConfirm = () => {
+                if (pwdSubmitting) return;
                 pwdConfirm.dataset.open = 'false';
                 pwdConfirm.setAttribute('aria-hidden', 'true');
                 const finish = () => pwdConfirm.setAttribute('inert', '');
@@ -1291,7 +1319,13 @@
             };
 
             pwdConfirmYes.addEventListener('click', () => {
-                closePwdConfirm();
+                if (pwdSubmitting) return;
+                setPwdSubmitting(true);
+                pwdConfirm.dataset.open = 'false';
+                pwdConfirm.setAttribute('aria-hidden', 'true');
+                const finishPwd = () => pwdConfirm.setAttribute('inert', '');
+                pwdConfirm.addEventListener('transitionend', finishPwd, { once: true });
+                setTimeout(finishPwd, 400);
 
                 const body = new FormData(pwForm);
 
@@ -1328,6 +1362,8 @@
                     } catch (err) {
                         hideLoading(loading);
                         Swal.fire({ icon: 'error', title: 'Gagal', text: 'Terjadi kesalahan jaringan.' });
+                    } finally {
+                        setPwdSubmitting(false);
                     }
                 }, 800);
             });

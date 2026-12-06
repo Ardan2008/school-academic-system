@@ -4,6 +4,20 @@
 @section('subtitle', 'Dashboard Admin')
 
 @section('content')
+    @php
+        $konfigurasiJam = $jamBelajarData['konfigurasi'];
+        $rentangOperasional = [];
+        foreach ($konfigurasiJam['rentang'] ?? [] as $itemRentang) {
+            $rentangOperasional[$itemRentang['grup']] = $itemRentang;
+        }
+        $grupSeninKamis = \App\Models\JamBelajarKonfigurasi::GRUP_SENIN_KAMIS;
+        $grupJumat = \App\Models\JamBelajarKonfigurasi::GRUP_JUMAT;
+        $jamSkMulai = $rentangOperasional[$grupSeninKamis]['mulai'] ?? $konfigurasiJam['jam_masuk_senin_kamis'];
+        $jamSkSelesai = $rentangOperasional[$grupSeninKamis]['selesai'] ?? $konfigurasiJam['jam_selesai_senin_kamis'];
+        $jamJumatMulai = $rentangOperasional[$grupJumat]['mulai'] ?? $konfigurasiJam['jam_masuk_jumat'];
+        $jamJumatSelesai = $rentangOperasional[$grupJumat]['selesai'] ?? $konfigurasiJam['jam_selesai_jumat'];
+    @endphp
+
     <div id="jam-page">
         <div data-reveal style="--d: .06s" class="rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
@@ -34,19 +48,32 @@
             <div class="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
                 <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
                     <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Jam Operasional Sekolah</p>
-                    <p class="mt-2 text-2xl font-bold tabular-nums text-primary-70">
-                        <span data-jam-masuk>{{ $jamBelajarData['konfigurasi']['jam_masuk'] }}</span>
-                        <span class="text-slate-400">–</span>
-                        <span data-jam-selesai>{{ $jamBelajarData['konfigurasi']['jam_selesai'] }}</span>
-                    </p>
-                    <p data-jam-rentang class="mt-1 text-xs text-slate-500">
-                        Rentang waktu berlaku untuk seluruh sesi.
+                    <div class="mt-2 grid gap-2">
+                        <div class="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                            <p class="text-[11px] font-medium text-slate-500">Senin–Kamis</p>
+                            <p class="mt-0.5 text-xl font-bold tabular-nums text-primary-70" data-jam-rentang-senin-kamis>
+                                <span data-jam-masuk>{{ $jamSkMulai }}</span>
+                                <span class="text-slate-400">–</span>
+                                <span data-jam-selesai>{{ $jamSkSelesai }}</span>
+                            </p>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                            <p class="text-[11px] font-medium text-slate-500">Jumat</p>
+                            <p class="mt-0.5 text-xl font-bold tabular-nums text-primary-70" data-jam-rentang-jumat>
+                                <span data-jam-masuk-jumat>{{ $jamJumatMulai }}</span>
+                                <span class="text-slate-400">–</span>
+                                <span data-jam-selesai-jumat>{{ $jamJumatSelesai }}</span>
+                            </p>
+                        </div>
+                    </div>
+                    <p data-jam-rentang class="mt-2 text-xs text-slate-500">
+                        Rentang berbeda berlaku pada kelompok hari Senin–Kamis dan Jumat.
                     </p>
                     <p data-jam-keterangan class="mt-2 text-xs text-slate-500">
-                        {{ $jamBelajarData['konfigurasi']['keterangan'] ?: 'Belum ada keterangan tambahan.' }}
+                        {{ $konfigurasiJam['keterangan'] ?: 'Belum ada keterangan tambahan.' }}
                     </p>
                     <p data-jam-hari-aktif class="mt-1 text-xs text-slate-500">
-                        Hari belajar: {{ implode(', ', $jamBelajarData['konfigurasi']['hari_aktif']) }}
+                        Hari belajar: {{ implode(', ', $konfigurasiJam['hari_aktif']) }}
                     </p>
                 </div>
 
@@ -201,31 +228,51 @@
                 </header>
 
                 <form id="jam-form" class="grid gap-4 overflow-y-auto px-5 py-5" autocomplete="off" novalidate>
-                    <div data-jam-operasional-fields class="grid gap-4 sm:grid-cols-2">
+                    <div data-jam-operasional-fields class="grid gap-4">
+                        <fieldset class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
+                            <legend class="px-1 text-xs font-semibold text-primary-70">A. Senin – Kamis</legend>
+                            <p class="text-[11px] text-slate-500 sm:col-span-2">Senin, Selasa, Rabu, Kamis</p>
+                            <div>
+                                <label for="jam-masuk-senin-kamis" class="mb-1.5 block text-xs font-medium text-slate-700">Jam Masuk Sekolah <span class="text-red-500">*</span></label>
+                                <input id="jam-masuk-senin-kamis" name="jam_masuk_senin_kamis" type="time" required
+                                       class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
+                            </div>
+                            <div>
+                                <label for="jam-selesai-senin-kamis" class="mb-1.5 block text-xs font-medium text-slate-700">Jam Selesai Sekolah <span class="text-red-500">*</span></label>
+                                <input id="jam-selesai-senin-kamis" name="jam_selesai_senin_kamis" type="time" required
+                                       class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
+                            </div>
+                        </fieldset>
+
+                        <fieldset class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
+                            <legend class="px-1 text-xs font-semibold text-primary-70">B. Jumat</legend>
+                            <p class="text-[11px] text-slate-500 sm:col-span-2">Jumat</p>
+                            <div>
+                                <label for="jam-masuk-jumat" class="mb-1.5 block text-xs font-medium text-slate-700">Jam Masuk Sekolah <span class="text-red-500">*</span></label>
+                                <input id="jam-masuk-jumat" name="jam_masuk_jumat" type="time" required
+                                       class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
+                            </div>
+                            <div>
+                                <label for="jam-selesai-jumat" class="mb-1.5 block text-xs font-medium text-slate-700">Jam Selesai Sekolah <span class="text-red-500">*</span></label>
+                                <input id="jam-selesai-jumat" name="jam_selesai_jumat" type="time" required
+                                       class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
+                            </div>
+                        </fieldset>
+
                         <div>
-                            <label for="jam-masuk" class="mb-1.5 block text-xs font-medium text-slate-700">Jam Masuk Sekolah <span class="text-red-500">*</span></label>
-                            <input id="jam-masuk" name="jam_masuk" type="time" required
-                                   class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
-                        </div>
-                        <div>
-                            <label for="jam-selesai" class="mb-1.5 block text-xs font-medium text-slate-700">Jam Selesai Sekolah <span class="text-red-500">*</span></label>
-                            <input id="jam-selesai" name="jam_selesai" type="time" required
-                                   class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
-                        </div>
-                        <div class="sm:col-span-2">
                             <label for="jam-keterangan" class="mb-1.5 block text-xs font-medium text-slate-700">Keterangan <span class="font-normal text-slate-400">(opsional)</span></label>
                             <input id="jam-keterangan" name="keterangan" type="text" maxlength="255"
                                    class="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20"
                                    placeholder="Contoh: Jam efektif hari Senin–Jumat">
                         </div>
-                        <div class="sm:col-span-2">
+                        <div>
                             <p class="mb-2 text-xs font-medium text-slate-700">Hari Belajar Aktif <span class="text-red-500">*</span></p>
                             <div class="flex flex-wrap gap-2">
-                                @foreach (\App\Models\JadwalPelajaran::HARI as $namaHari)
+                                @foreach (\App\Models\JamBelajarKonfigurasi::HARI_OPERASIONAL as $namaHari)
                                     <label class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600">
                                         <input type="checkbox" name="hari_aktif[]" value="{{ $namaHari }}"
                                                class="jam-hari-aktif h-3.5 w-3.5 rounded border-slate-300 text-primary-60 focus:ring-primary-60/30"
-                                               @checked(in_array($namaHari, $jamBelajarData['konfigurasi']['hari_aktif'], true))>
+                                               @checked(in_array($namaHari, $konfigurasiJam['hari_aktif'], true))>
                                         <span>{{ $namaHari }}</span>
                                     </label>
                                 @endforeach
@@ -275,7 +322,7 @@
                                 class="km-close inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
                             Batal
                         </button>
-                        <button data-jam-save type="submit"
+                        <button data-jam-save type="submit" disabled
                                 class="inline-flex h-10 items-center rounded-xl bg-primary-60 px-4 text-sm font-medium text-white transition hover:bg-primary-70 disabled:cursor-not-allowed disabled:opacity-60">
                             <span data-jam-save-text>Simpan</span>
                         </button>
@@ -358,8 +405,10 @@
                 const jamSesiUrl = @json(route('dashboard.admin.data-kelas.jam-belajar.sesi.store'));
                 const jamSesiUrlFor = (id) => jamSesiUrl + '/' + encodeURIComponent(id);
                 const jamField = {
-                    masuk: document.getElementById('jam-masuk'),
-                    selesai: document.getElementById('jam-selesai'),
+                    masukSeninKamis: document.getElementById('jam-masuk-senin-kamis'),
+                    selesaiSeninKamis: document.getElementById('jam-selesai-senin-kamis'),
+                    masukJumat: document.getElementById('jam-masuk-jumat'),
+                    selesaiJumat: document.getElementById('jam-selesai-jumat'),
                     keterangan: document.getElementById('jam-keterangan'),
                     hariAktif: Array.from(document.querySelectorAll('.jam-hari-aktif')),
                     nama: document.getElementById('jam-nama'),
@@ -377,6 +426,52 @@
                     .replace(/>/g, '&gt;')
                     .replace(/'/g, '&#39;')
                     .replace(/"/g, '&quot;');
+
+                const jamRentang = (konfigurasi, grup) => {
+                    const dariRentang = Array.isArray(konfigurasi?.rentang)
+                        ? konfigurasi.rentang.find((item) => item?.grup === grup)
+                        : null;
+                    if (dariRentang) {
+                        return { mulai: dariRentang.mulai || '', selesai: dariRentang.selesai || '' };
+                    }
+                    if (grup === 'jumat') {
+                        return {
+                            mulai: konfigurasi?.jam_masuk_jumat || konfigurasi?.jam_masuk || '',
+                            selesai: konfigurasi?.jam_selesai_jumat || konfigurasi?.jam_selesai || '',
+                        };
+                    }
+
+                    return {
+                        mulai: konfigurasi?.jam_masuk_senin_kamis || konfigurasi?.jam_masuk || '',
+                        selesai: konfigurasi?.jam_selesai_senin_kamis || konfigurasi?.jam_selesai || '',
+                    };
+                };
+
+                const jamIsiOperasional = (konfigurasi) => {
+                    const seninKamis = jamRentang(konfigurasi, 'senin_kamis');
+                    const jumat = jamRentang(konfigurasi, 'jumat');
+                    jamField.masukSeninKamis.value = konfigurasi?.jam_masuk_senin_kamis || seninKamis.mulai;
+                    jamField.selesaiSeninKamis.value = konfigurasi?.jam_selesai_senin_kamis || seninKamis.selesai;
+                    jamField.masukJumat.value = konfigurasi?.jam_masuk_jumat || jumat.mulai;
+                    jamField.selesaiJumat.value = konfigurasi?.jam_selesai_jumat || jumat.selesai;
+                };
+
+                const jamTeksRentang = (rentang) => (rentang.mulai || '--:--') + '–' + (rentang.selesai || '--:--');
+
+                const jamPerbaruiRingkasan = (konfigurasi) => {
+                    const seninKamis = jamRentang(konfigurasi, 'senin_kamis');
+                    const jumat = jamRentang(konfigurasi, 'jumat');
+                    const panelSeninKamis = root.querySelector('[data-jam-rentang-senin-kamis]');
+                    const panelJumat = root.querySelector('[data-jam-rentang-jumat]');
+                    panelSeninKamis.querySelector('[data-jam-masuk]').textContent = seninKamis.mulai || '--:--';
+                    panelSeninKamis.querySelector('[data-jam-selesai]').textContent = seninKamis.selesai || '--:--';
+                    panelJumat.querySelector('[data-jam-masuk-jumat]').textContent = jumat.mulai || '--:--';
+                    panelJumat.querySelector('[data-jam-selesai-jumat]').textContent = jumat.selesai || '--:--';
+                    root.querySelector('[data-jam-rentang]').textContent = 'Rentang berbeda berlaku pada kelompok hari Senin–Kamis dan Jumat.';
+                    root.querySelector('[data-jam-keterangan]').textContent = konfigurasi?.keterangan || 'Belum ada keterangan tambahan.';
+                    root.querySelector('[data-jam-hari-aktif]').textContent = 'Hari belajar: '
+                        + (konfigurasi?.hari_aktif || []).join(', ');
+                };
 
                 const jamPesanGalat = (body, status) => {
                     const errors = body?.errors ? Object.values(body.errors).flat() : [];
@@ -459,14 +554,15 @@
                     jamForm.reset();
                     jamOperasionalFields.classList.toggle('hidden', mode !== 'operasional');
                     jamSesiFields.classList.toggle('hidden', mode !== 'sesi');
-                    jamInfo.textContent = 'Rentang jam operasional: '
-                        + jamData.konfigurasi.jam_masuk + '–' + jamData.konfigurasi.jam_selesai + '.';
+                    const rentangSeninKamis = jamRentang(jamData.konfigurasi, 'senin_kamis');
+                    const rentangJumat = jamRentang(jamData.konfigurasi, 'jumat');
+                    jamInfo.textContent = 'Rentang jam operasional: Senin–Kamis '
+                        + jamTeksRentang(rentangSeninKamis) + '; Jumat ' + jamTeksRentang(rentangJumat) + '.';
 
                     if (mode === 'operasional') {
                         jamTitle.textContent = 'Atur Jam Operasional';
-                        jamSubtitle.textContent = 'Rentang ini membatasi seluruh sesi jam belajar.';
-                        jamField.masuk.value = jamData.konfigurasi.jam_masuk;
-                        jamField.selesai.value = jamData.konfigurasi.jam_selesai;
+                        jamSubtitle.textContent = 'Kedua rentang membatasi seluruh sesi jam belajar.';
+                        jamIsiOperasional(jamData.konfigurasi);
                         jamField.keterangan.value = jamData.konfigurasi.keterangan || '';
                         jamField.hariAktif.forEach((opsi) => {
                             opsi.checked = jamData.konfigurasi.hari_aktif.includes(opsi.value);
@@ -499,6 +595,11 @@
                     const perubahanJam = window.saskansaChange?.bind?.(jamForm, {
                         save: '[data-jam-save]',
                         sources: () => ({
+                            jam_masuk_senin_kamis: jamField.masukSeninKamis.value,
+                            jam_selesai_senin_kamis: jamField.selesaiSeninKamis.value,
+                            jam_masuk_jumat: jamField.masukJumat.value,
+                            jam_selesai_jumat: jamField.selesaiJumat.value,
+                            keterangan: jamField.keterangan.value,
                             hari_aktif: jamField.hariAktif.filter((opsi) => opsi.checked).map((opsi) => opsi.value),
                         }),
                         always: !jamUbah,
@@ -510,7 +611,7 @@
                     jamModal.setAttribute('aria-hidden', 'false');
                     requestAnimationFrame(() => { jamModal.dataset.open = 'true'; });
                     setTimeout(() => {
-                        const fokus = mode === 'operasional' ? jamField.masuk : jamField.nama;
+                        const fokus = mode === 'operasional' ? jamField.masukSeninKamis : jamField.nama;
                         fokus.focus();
                     }, 30);
                 };
@@ -661,10 +762,12 @@
                     jamSave.disabled = true;
                     jamSaveText.textContent = 'Menyimpan...';
 
-                    const payload = jamMode === 'operasional'
+                    let payload = jamMode === 'operasional'
                         ? {
-                            jam_masuk: jamField.masuk.value,
-                            jam_selesai: jamField.selesai.value,
+                            jam_masuk_senin_kamis: jamField.masukSeninKamis.value,
+                            jam_selesai_senin_kamis: jamField.selesaiSeninKamis.value,
+                            jam_masuk_jumat: jamField.masukJumat.value,
+                            jam_selesai_jumat: jamField.selesaiJumat.value,
                             keterangan: jamField.keterangan.value,
                             hari_aktif: jamField.hariAktif
                                 .filter((opsi) => opsi.checked)
@@ -685,34 +788,57 @@
                     const method = jamMode === 'operasional' ? 'PUT' : (jamEditId === null ? 'POST' : 'PUT');
 
                     try {
-                        const respons = await jsonRequest(url, method, payload);
-                        const hasil = await respons.json().catch(() => ({}));
-                        if (!respons.ok) throw new Error(jamPesanGalat(hasil, respons.status));
+                        while (true) {
+                            const respons = await jsonRequest(url, method, payload);
+                            const hasil = await respons.json().catch(() => ({}));
+                            if (!respons.ok) {
+                                const pesanJam = [
+                                    hasil?.errors?.jam_selesai_jumat,
+                                    hasil?.data?.errors?.jam_selesai_jumat,
+                                ].flat().filter(Boolean).join(' ');
+                                if (jamMode === 'operasional' && pesanJam && !payload.konfirmasi_jam_operasional) {
+                                    const setuju = window.Swal
+                                        ? (await Swal.fire({
+                                            icon: 'warning',
+                                            title: 'Konfirmasi jam operasional?',
+                                            text: pesanJam,
+                                            showCancelButton: true,
+                                            confirmButtonText: 'Ya, lanjutkan',
+                                            cancelButtonText: 'Batal',
+                                        })).isConfirmed
+                                        : window.confirm(pesanJam + ' Lanjutkan?');
 
-                        if (jamMode === 'operasional') {
-                            Object.assign(jamData.konfigurasi, hasil.data.konfigurasi);
-                            root.querySelector('[data-jam-masuk]').textContent = jamData.konfigurasi.jam_masuk;
-                            root.querySelector('[data-jam-selesai]').textContent = jamData.konfigurasi.jam_selesai;
-                            root.querySelector('[data-jam-rentang]').textContent = 'Berlaku untuk seluruh sesi jam belajar.';
-                            root.querySelector('[data-jam-keterangan]').textContent = jamData.konfigurasi.keterangan || 'Belum ada keterangan tambahan.';
-                            root.querySelector('[data-jam-hari-aktif]').textContent = 'Hari belajar: '
-                                + jamData.konfigurasi.hari_aktif.join(', ');
-                        } else if (Array.isArray(hasil.data?.daftar_sesi)) {
-                            jamData.sesi = hasil.data.daftar_sesi;
-                            jamRenderSesi();
-                        } else if (! await muatUlangSesi()) {
-                            const indeks = jamData.sesi.findIndex((item) => String(item.id) === String(hasil.data.sesi.id));
-                            if (indeks >= 0) {
-                                jamData.sesi[indeks] = hasil.data.sesi;
-                            } else {
-                                jamData.sesi.push(hasil.data.sesi);
+                                    if (!setuju) return;
+                                    payload = { ...payload, konfirmasi_jam_operasional: true };
+
+                                    continue;
+                                }
+
+                                throw new Error(jamPesanGalat(hasil, respons.status));
                             }
-                            jamData.sesi.sort((a, b) => Number(a.urutan) - Number(b.urutan));
-                            jamRenderSesi();
-                        }
 
-                        jamTutup();
-                        toast(hasil.message || 'Pengaturan berhasil disimpan.');
+                            if (jamMode === 'operasional') {
+                                Object.assign(jamData.konfigurasi, hasil.data.konfigurasi || {});
+                                jamPerbaruiRingkasan(jamData.konfigurasi);
+                            } else if (Array.isArray(hasil.data?.daftar_sesi)) {
+                                jamData.sesi = hasil.data.daftar_sesi;
+                                jamRenderSesi();
+                            } else if (! await muatUlangSesi()) {
+                                const indeks = jamData.sesi.findIndex((item) => String(item.id) === String(hasil.data.sesi.id));
+                                if (indeks >= 0) {
+                                    jamData.sesi[indeks] = hasil.data.sesi;
+                                } else {
+                                    jamData.sesi.push(hasil.data.sesi);
+                                }
+                                jamData.sesi.sort((a, b) => Number(a.urutan) - Number(b.urutan));
+                                jamRenderSesi();
+                            }
+
+                            jamTutup();
+                            toast(hasil.message || 'Pengaturan berhasil disimpan.');
+
+                            break;
+                        }
                     } catch (galat) {
                         jamError.textContent = galat.message;
                         jamError.classList.remove('hidden');

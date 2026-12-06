@@ -150,6 +150,115 @@ class GuruTugasMateriTest extends TestCase
             ->assertSee('PR Aljabar');
     }
 
+    public function test_tenggat_tugas_menggabungkan_tanggal_dan_waktu_manual_tanpa_default(): void
+    {
+        $guru = $this->guru();
+        $mapel = $this->mapel();
+        $this->siswa();
+        $this->jadwal($guru, $mapel);
+
+        $this->actingAs($guru, 'guru')
+            ->post(route('dashboard.guru.tugas-materi.tugas.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'rombel' => '12-1|'.self::JURUSAN,
+                'judul' => 'Tenggat Manual',
+                'deadline_date' => '2026-12-10',
+                'deadline_time' => '13:45',
+            ])
+            ->assertRedirect(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']));
+
+        $tugas = Tugas::query()->where('judul', 'Tenggat Manual')->firstOrFail();
+        $this->assertSame('2026-12-10 13:45:00', $tugas->getRawOriginal('deadline'));
+
+        $this->actingAs($guru, 'guru')
+            ->post(route('dashboard.guru.tugas-materi.tugas.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'rombel' => '12-1|'.self::JURUSAN,
+                'judul' => 'Tanpa Tenggat',
+                'deadline_date' => '',
+                'deadline_time' => '',
+            ])
+            ->assertRedirect(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']));
+
+        $this->assertDatabaseHas('tugas', ['judul' => 'Tanpa Tenggat', 'deadline' => null]);
+
+        $this->actingAs($guru, 'guru')
+            ->post(route('dashboard.guru.tugas-materi.tugas.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'rombel' => '12-1|'.self::JURUSAN,
+                'judul' => 'Tanggal Tanpa Waktu',
+                'deadline_date' => '2026-12-11',
+                'deadline_time' => '',
+            ])
+            ->assertSessionHasErrors('deadline_time');
+
+        $this->assertDatabaseMissing('tugas', ['judul' => 'Tanggal Tanpa Waktu']);
+    }
+
+    public function test_edit_tenggat_tugas_mempertahankan_pasangan_tanggal_dan_waktu_serta_dapat_dikosongkan(): void
+    {
+        $guru = $this->guru();
+        $mapel = $this->mapel();
+        $this->siswa();
+        $this->jadwal($guru, $mapel);
+        $tugas = $this->tugas($guru, $mapel);
+        $tugas->update(['deadline' => '2026-12-10 07:30:00']);
+
+        $payload = [
+            'mata_pelajaran_id' => $mapel->id,
+            'rombel' => '12-1|'.self::JURUSAN,
+            'judul' => $tugas->judul,
+            'deadline_date' => '2026-12-10',
+            'deadline_time' => '23:59',
+        ];
+        $this->actingAs($guru, 'guru')
+            ->put(route('dashboard.guru.tugas-materi.tugas.update', $tugas), $payload)
+            ->assertRedirect(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']));
+        $this->assertSame('2026-12-10 23:59:00', $tugas->fresh()->getRawOriginal('deadline'));
+
+        $payload['deadline_date'] = '2026-12-12';
+        $this->actingAs($guru, 'guru')
+            ->put(route('dashboard.guru.tugas-materi.tugas.update', $tugas), $payload)
+            ->assertRedirect(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']));
+        $this->assertSame('2026-12-12 23:59:00', $tugas->fresh()->getRawOriginal('deadline'));
+
+        $payload['deadline_date'] = '';
+        $payload['deadline_time'] = '';
+        $this->actingAs($guru, 'guru')
+            ->put(route('dashboard.guru.tugas-materi.tugas.update', $tugas), $payload)
+            ->assertRedirect(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']));
+        $this->assertNull($tugas->fresh()->getRawOriginal('deadline'));
+    }
+
+    public function test_form_tambah_dan_edit_tugas_memisahkan_input_tanggal_dan_waktu(): void
+    {
+        $guru = $this->guru();
+        $mapel = $this->mapel();
+        $this->siswa();
+        $this->jadwal($guru, $mapel);
+        $tugas = $this->tugas($guru, $mapel);
+        $tugas->update(['deadline' => '2026-12-10 13:45:00']);
+
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']))
+            ->assertOk()
+            ->assertSee('id="tugas-deadline-date" type="date" name="deadline_date"', false)
+            ->assertSee('id="tugas-deadline-time" type="time" name="deadline_time" step="60" value=""', false)
+            ->assertDontSee('data-deadline-time-panel', false)
+            ->assertDontSee('type="datetime-local"', false);
+
+        $tambah = (string) $this->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']))->getContent();
+        $this->assertMatchesRegularExpression('/id="tugas-deadline-time"[^>]*value=""/', $tambah);
+
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas', 'edit' => $tugas->id]))
+            ->assertOk()
+            ->assertSee('id="tugas-edit-deadline-date" type="date" name="deadline_date"', false)
+            ->assertSee('value="2026-12-10"', false)
+            ->assertSee('id="tugas-edit-deadline-time" type="time" name="deadline_time" step="60" value="13:45"', false)
+            ->assertSee('value="13:45"', false);
+    }
+
     public function test_mapel_tugas_materi_menjadi_dropdown_dan_hanya_menampilkan_yang_diampu(): void
     {
         $guru = $this->guru();
@@ -241,6 +350,48 @@ class GuruTugasMateriTest extends TestCase
         ]);
     }
 
+    public function test_pemilih_kelas_form_tugas_dan_materi_menampilkan_jurusan_pada_keadaan_terpilih(): void
+    {
+        Storage::fake('local');
+        $guru = $this->guru();
+        $mapel = $this->mapel();
+        $this->siswa();
+        $this->jadwal($guru, $mapel);
+        $nilaiRombel = '12-1|'.self::JURUSAN;
+        $tugas = $this->tugas($guru, $mapel, 'Tugas untuk Edit');
+        $materi = $this->materiDenganFile($guru, $mapel, 'Materi untuk Edit.pdf');
+
+        $halamanTugasTambah = $this->actingAs($guru, 'guru')
+            ->withSession(['_old_input' => ['rombel' => $nilaiRombel]])
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']));
+        $halamanTugasTambah->assertOk()
+            ->assertSee('Kelas 12-1 • '.self::JURUSAN, false)
+            ->assertSee('data-detail=""', false)
+            ->assertSee('data-ks-selected-detail="true"', false);
+
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas', 'edit' => $tugas->id]))
+            ->assertOk()
+            ->assertSee('Kelas 12-1 • '.self::JURUSAN, false)
+            ->assertSee('data-detail=""', false)
+            ->assertSee('value="12-1|'.self::JURUSAN.'"', false);
+
+        $this->actingAs($guru, 'guru')
+            ->withSession(['_old_input' => ['rombel' => $nilaiRombel]])
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'materi']))
+            ->assertOk()
+            ->assertSee('Kelas 12-1 • '.self::JURUSAN, false)
+            ->assertSee('data-detail=""', false)
+            ->assertSee('data-ks-selected-detail="true"', false);
+
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'materi', 'edit' => $materi->id]))
+            ->assertOk()
+            ->assertSee('Kelas 12-1 • '.self::JURUSAN, false)
+            ->assertSee('data-detail=""', false)
+            ->assertSee('value="12-1|'.self::JURUSAN.'"', false);
+    }
+
     public function test_edit_tugas_dan_materi_menampilkan_dropdown_dengan_mapel_tersimpan(): void
     {
         Storage::fake('local');
@@ -330,7 +481,7 @@ class GuruTugasMateriTest extends TestCase
         $this->assertDatabaseMissing('tugas', ['id' => $tugas->id]);
     }
 
-    public function test_halaman_tugas_materi_menyiapkan_konfirmasi_hapus_sweetalert(): void
+    public function test_halaman_tugas_materi_menyiapkan_konfirmasi_hapus_standar(): void
     {
         $guru = $this->guru();
         $mapel = $this->mapel();
@@ -344,16 +495,56 @@ class GuruTugasMateriTest extends TestCase
             ->assertOk()
             ->assertSee('data-delete-form', false)
             ->assertSee('data-delete-title="Hapus data tugas?"', false)
+            ->assertSee('data-konfirmasi-popup="standar"', false)
+            ->assertSee('id="jadwal-confirm-modal"', false)
+            ->assertSee('data-confirm-ikon="hapus"', false)
+            ->assertSee('data-confirm-no', false)
             ->assertDontSee('onsubmit="return confirm(', false);
 
         $this->actingAs($guru, 'guru')
             ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'materi']))
             ->assertOk()
             ->assertSee('data-delete-title="Hapus data materi?"', false)
+            ->assertSee('id="jadwal-confirm-modal"', false)
             ->assertDontSee('onsubmit="return confirm(', false);
+
+        $halaman = (string) file_get_contents(base_path('resources/views/dashboard/guru/tugas-materi/index.blade.php'));
+        $komponen = (string) file_get_contents(base_path('resources/views/components/ui/konfirmasi-popup.blade.php'));
+        $app = (string) file_get_contents(base_path('resources/js/app.js'));
+        $paginasi = (string) file_get_contents(base_path('resources/js/pagination.js'));
+
+        $this->assertStringContainsString('<x-ui.konfirmasi-popup />', $halaman);
+        $this->assertStringContainsString('id="tugas-materi-modals"', $halaman);
+        $this->assertStringContainsString('saskansa:delete-success', $halaman);
+        $this->assertStringContainsString('pindahkanModal()', $halaman);
+        $this->assertStringContainsString('data-confirm-no', $komponen);
+        $this->assertStringContainsString('konfirmasiPopupJadwal.tersedia()', $app);
+        $this->assertStringContainsString("labelYa: 'Ya, Hapus'", $app);
+        $this->assertStringContainsString('muatUlangRegion', $paginasi);
+        $this->assertStringNotContainsString('10 MB', $halaman);
 
         $this->assertDatabaseHas('tugas', ['id' => $tugas->id]);
         $this->assertDatabaseHas('materi', ['id' => $materi->id]);
+    }
+
+    public function test_filter_tugas_materi_rapih_dan_region_pagination_terseimbang(): void
+    {
+        $guru = $this->guru();
+        $mapel = $this->mapel();
+        $this->siswa();
+        $this->jadwal($guru, $mapel);
+
+        $html = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.index', ['tab' => 'tugas']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end', $html);
+        $this->assertStringContainsString('pl-10 pr-3', $html);
+        $this->assertStringContainsString('left-3.5', $html);
+        $this->assertSame(1, substr_count($html, 'data-pagination-region="tugas-materi-guru"'));
+        $this->assertStringContainsString('appearance-none', $html);
+        $this->assertStringContainsString('data-pagination-target="tugas-materi-guru"', $html);
     }
 
     public function test_hapus_lampiran_tugas_memberi_notifikasi_sukses(): void
@@ -664,6 +855,8 @@ class GuruTugasMateriTest extends TestCase
             ->assertOk()
             ->assertSee('Siswa Uji')
             ->assertSee('Jawaban siswa uji')
+            ->assertSee('data-submission-detail', false)
+            ->assertSee('id="detail-pengumpulan-modal"', false)
             ->assertSee('Dikumpulkan');
 
         $this->actingAs($guru, 'guru')
@@ -679,6 +872,72 @@ class GuruTugasMateriTest extends TestCase
             'umpan_balik' => 'Langkah kedua perlu diperjelas.',
             'status' => PengumpulanTugas::STATUS_DINILAI,
         ]);
+    }
+
+    public function test_guru_dapat_membuka_detail_dan_unduh_lampiran_milik_pengumpulan_tugasnya(): void
+    {
+        Storage::fake('local');
+        $guru = $this->guru();
+        $mapel = $this->mapel();
+        $siswa = $this->siswa();
+        $this->jadwal($guru, $mapel);
+        $tugas = $this->tugas($guru, $mapel, 'Tugas Dengan Lampiran');
+        $pengumpulan = PengumpulanTugas::create([
+            'tugas_id' => $tugas->id,
+            'user_id' => $siswa->id,
+            'dikumpulkan_at' => now()->subHour(),
+            'jawaban' => 'Catatan dari siswa',
+            'status' => PengumpulanTugas::STATUS_DIKUMPULKAN,
+        ]);
+        $path = 'pengumpulan/2026/12/jawaban-pdf-aman.pdf';
+        Storage::disk('local')->put($path, "%PDF-1.4\nJawaban");
+        $lampiran = $pengumpulan->lampiran()->create([
+            'file_path' => $path,
+            'nama_file' => 'hasil siswa.pdf',
+            'mime_type' => 'application/pdf',
+            'ekstensi' => 'pdf',
+            'ukuran_bytes' => 15,
+        ]);
+
+        $this->actingAs($guru, 'guru')
+            ->getJson(route('dashboard.guru.tugas-materi.pengumpulan.detail', $pengumpulan))
+            ->assertOk()
+            ->assertJsonPath('pengumpulan.siswa.nama', $siswa->name)
+            ->assertJsonPath('pengumpulan.siswa.nis', $siswa->nis)
+            ->assertJsonPath('pengumpulan.jawaban', 'Catatan dari siswa')
+            ->assertJsonPath('pengumpulan.lampiran.0.nama', 'hasil siswa.pdf')
+            ->assertJsonPath('pengumpulan.lampiran.0.format', 'PDF');
+
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.pengumpulan.lampiran.preview', [$pengumpulan, $lampiran]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.pengumpulan.lampiran.unduh', [$pengumpulan, $lampiran]))
+            ->assertDownload('hasil siswa.pdf');
+
+        $guruLain = $this->guru('Bahasa Inggris');
+        $this->actingAs($guruLain, 'guru')
+            ->getJson(route('dashboard.guru.tugas-materi.pengumpulan.detail', $pengumpulan))
+            ->assertForbidden();
+
+        $pengumpulanLain = PengumpulanTugas::create([
+            'tugas_id' => $tugas->id,
+            'user_id' => $this->siswa()->id,
+            'dikumpulkan_at' => now(),
+            'jawaban' => 'Pengumpulan siswa lain',
+        ]);
+        $lampiranLain = $pengumpulanLain->lampiran()->create([
+            'file_path' => 'pengumpulan/2026/12/milik-siswa-lain.pdf',
+            'nama_file' => 'lain.pdf',
+            'mime_type' => 'application/pdf',
+            'ekstensi' => 'pdf',
+            'ukuran_bytes' => 8,
+        ]);
+
+        $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.tugas-materi.pengumpulan.lampiran.unduh', [$pengumpulan, $lampiranLain]))
+            ->assertNotFound();
     }
 
     public function test_guru_tidak_bisa_membuka_pengumpulan_tugas_guru_lain(): void
@@ -839,5 +1098,15 @@ class GuruTugasMateriTest extends TestCase
             'mata_pelajaran_id' => $mapelLain->id,
             'judul' => 'Materi Diubah',
         ]);
+    }
+
+    public function test_metadata_file_tidak_mengandung_tanda_tanya_literal(): void
+    {
+        $sumber = (string) file_get_contents(base_path('resources/views/dashboard/guru/tugas-materi/index.blade.php'));
+
+        $this->assertStringNotContainsString('RAR ? Maksimal 20 MB', $sumber);
+        $this->assertStringNotContainsString('</span> ? <span', $sumber);
+        $this->assertSame(4, substr_count($sumber, 'RAR &middot; Maksimal 20 MB'));
+        $this->assertSame(6, substr_count($sumber, '</span> &middot; <span'));
     }
 }

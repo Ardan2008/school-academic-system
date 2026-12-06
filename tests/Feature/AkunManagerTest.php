@@ -599,4 +599,33 @@ class AkunManagerTest extends TestCase
         $this->assertStringNotContainsString('siswa-b@example.com', $content);
         $this->assertStringNotContainsString('SiswaB1', $content);
     }
+
+    public function test_panel_filter_manajemen_akun_memakai_grid_responsif_dan_kontrol_seragam(): void
+    {
+        $sumber = (string) file_get_contents(resource_path('views/dashboard/admin/manajemen-akun/index.blade.php'));
+
+        $this->assertStringContainsString('class="akun-filter mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:grid-cols-6 lg:grid-cols-12 lg:items-end"', $sumber);
+        $this->assertStringContainsString('sm:col-span-6 sm:row-start-1 lg:col-span-8 lg:col-start-1 lg:row-start-1', $sumber);
+        $this->assertStringContainsString('lg:col-start-9 lg:row-start-1 lg:justify-self-end', $sumber);
+        $this->assertStringContainsString('lg:col-start-10 lg:row-start-2', $sumber);
+        $this->assertSame(4, substr_count($sumber, 'lg:row-start-2'));
+        $this->assertStringContainsString('.akun-filter select,', $sumber);
+        $this->assertStringContainsString('.akun-filter .ks-trigger {', $sumber);
+        $this->assertStringContainsString('min-height: 0;', $sumber);
+        $this->assertStringContainsString('box-shadow: 0 0 0 2px rgb(37 99 235 / .2);', $sumber);
+
+        $this->assertStringContainsString('id="akun-search"', $sumber);
+        $this->assertStringContainsString('placeholder="Cari nama atau email..."', $sumber);
+        $this->assertStringContainsString('id="akun-filter-role"', $sumber);
+        $this->assertStringContainsString('id="akun-filter-jurusan"', $sumber);
+        $this->assertStringContainsString('id="akun-filter-tingkat" data-kaskade-tingkat', $sumber);
+        $this->assertStringContainsString('id="akun-filter-kelas"', $sumber);
+        $this->assertStringContainsString("['data-kaskade-kelas' => '1']", $sumber);
+        $this->assertStringContainsString('id="akun-filter-reset"', $sumber);
+
+        $this->assertStringContainsString('id="import-file"', $sumber);
+        $this->assertStringContainsString('id="akun-export"', $sumber);
+        $this->assertStringContainsString('id="akun-template"', $sumber);
+        $this->assertStringContainsString('id="akun-slip-link"', $sumber);
+    }
 }

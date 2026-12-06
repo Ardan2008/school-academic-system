@@ -1,12 +1,18 @@
 @php
     $ringkasanKompak = $kompak ?? false;
+    $tampilkanDistribusi = $tampilkanDistribusi ?? true;
+    $ringkasanRingkas = ! $tampilkanDistribusi;
+    $sudutPandang = $sudutPandang ?? 'guru';
+    $kelasUtama = $sudutPandang === 'kelas';
     $ringkasanHari = in_array($hari ?? '', $hariAktif, true) ? $hari : $hariIni;
     $ringkasanItems = collect($itemsTampil ?? $items)
         ->where('hari', $ringkasanHari)
         ->sortBy('mulai')
         ->values();
     $ringkasanTotal = $ringkasanItems->count();
-    $ringkasanKelas = $ringkasanItems->pluck('rombel_key')->filter()->unique()->count();
+    $ringkasanKelas = $kelasUtama
+        ? $ringkasanItems->pluck('mapel_id')->filter()->unique()->count()
+        : $ringkasanItems->pluck('rombel_key')->filter()->unique()->count();
     $ringkasanRuang = $ringkasanItems
         ->map(fn (array $item) => trim((string) ($item['ruang'] ?? '')))
         ->filter()
@@ -36,6 +42,21 @@
         }
     }
     sort($labelSesi);
+    $jamSelesai = collect($sesiGrid ?? [])
+        ->mapWithKeys(function ($sesi): array {
+            $mulai = substr((string) ($sesi->jam_mulai ?? ''), 0, 5);
+            $selesai = substr((string) ($sesi->jam_selesai ?? ''), 0, 5);
+
+            return $mulai === '' || $selesai === '' ? [] : [$mulai => $selesai];
+        })
+        ->all();
+    foreach ($ringkasanItems as $itemWaktu) {
+        $mulaiItem = substr((string) ($itemWaktu['mulai'] ?? ''), 0, 5);
+        $selesaiItem = substr((string) ($itemWaktu['selesai'] ?? ''), 0, 5);
+        if ($mulaiItem !== '' && $selesaiItem !== '' && ! isset($jamSelesai[$mulaiItem])) {
+            $jamSelesai[$mulaiItem] = $selesaiItem;
+        }
+    }
     $maksSesi = max(1, ...array_values($distribusi ?: [0]));
 
     $adaBentrok = $ringkasanItems->contains(fn (array $item) => ($item['bentrok'] ?? false) || (($item['status'] ?? '') === 'bentrok'));
@@ -57,8 +78,9 @@
     }
 @endphp
 
-<section class="jg-card jg-ringkasan p-4 sm:p-5 {{ $ringkasanKompak ? 'mt-4' : '' }}"
+<section class="jg-card jg-ringkasan {{ $ringkasanRingkas ? 'jg-ringkasan-padat p-3.5 sm:p-4' : 'p-4 sm:p-5' }} {{ $ringkasanKompak ? 'mt-4' : '' }}"
          data-ringkasan-hari-ini
+         @if ($ringkasanRingkas) data-tanpa-distribusi @endif
          data-reveal>
     <div class="flex min-w-0 items-start justify-between gap-3">
         <div class="flex min-w-0 items-start gap-2.5">
@@ -66,14 +88,14 @@
                 <x-lucide-calendar-days class="h-4 w-4" />
             </span>
             <div class="min-w-0">
-                <h3 class="truncate text-sm font-bold jg-title">Ringkasan Jadwal Hari Ini</h3>
+                <h3 class="truncate text-sm font-bold jg-title">Ringkasan Jadwal {{ $kelasUtama ? 'Kelas' : 'Hari Ini' }}</h3>
                 <p class="jg-ringkasan-tanggal mt-0.5 text-xs jg-muted" data-ringkasan-tanggal>{{ $tanggalRingkasan }}</p>
             </div>
         </div>
         <span class="jg-ringkasan-badge shrink-0" data-ringkasan-badge>{{ $ringkasanTotal }} Sesi</span>
     </div>
 
-    <div class="mt-4 grid grid-cols-3 gap-2">
+    <div class="{{ $ringkasanRingkas ? 'mt-3 gap-1.5' : 'mt-4 gap-2' }} grid grid-cols-3">
         <div class="jg-ringkasan-utama">
             <p class="jg-ringkasan-utama-label">Total Sesi</p>
             <p class="jg-ringkasan-utama-nilai" data-ringkasan-total>{{ $ringkasanTotal }}</p>
@@ -82,7 +104,7 @@
             <span class="jg-ringkasan-stat-ikon" aria-hidden="true">
                 <x-lucide-school class="h-3.5 w-3.5" />
             </span>
-            <p class="jg-ringkasan-stat-label">Kelas Terjadwal</p>
+            <p class="jg-ringkasan-stat-label" data-ringkasan-kelas-label>{{ $kelasUtama ? 'Mata Pelajaran' : 'Kelas Terjadwal' }}</p>
             <p class="jg-ringkasan-stat-nilai" data-ringkasan-kelas>{{ $ringkasanKelas }}</p>
         </div>
         <div class="jg-ringkasan-stat">
@@ -94,7 +116,7 @@
         </div>
     </div>
 
-    <div class="jg-ringkasan-status mt-4" data-ringkasan-status data-status="{{ $statusKunci }}">
+    <div class="jg-ringkasan-status {{ $ringkasanRingkas ? 'mt-3' : 'mt-4' }}" data-ringkasan-status data-status="{{ $statusKunci }}">
         <span class="jg-ringkasan-status-ikon" aria-hidden="true">
             <x-lucide-check class="jg-ringkasan-status-aman h-4 w-4" data-ringkasan-status-ikon-aman />
             <x-lucide-triangle-alert class="jg-ringkasan-status-peringatan h-4 w-4" data-ringkasan-status-ikon-peringatan />
@@ -104,38 +126,49 @@
     </div>
 
     @if ($ringkasanTotal === 0)
-        <div class="jg-ringkasan-kosong mt-4" data-ringkasan-kosong>
+        <div class="jg-ringkasan-kosong {{ $ringkasanRingkas ? 'mt-3' : 'mt-4' }}" data-ringkasan-kosong>
             <x-lucide-calendar-days class="h-5 w-5" aria-hidden="true" />
             <p class="mt-2 text-xs font-bold jg-title">Belum ada jadwal pada hari ini</p>
-            <p class="mt-1 text-[11px] leading-relaxed jg-muted">Pilih hari lain atau tambahkan jadwal untuk melihat distribusi sesi.</p>
+            <p class="mt-1 text-[11px] leading-relaxed jg-muted">
+                {{ $ringkasanRingkas ? 'Pilih hari lain atau tambahkan jadwal untuk melihat ringkasan ini.' : 'Pilih hari lain atau tambahkan jadwal untuk melihat distribusi sesi.' }}
+            </p>
         </div>
-        <div class="mt-4" data-ringkasan-chart hidden></div>
+        @if ($tampilkanDistribusi)
+            <div class="mt-4" data-ringkasan-chart hidden></div>
+        @endif
     @else
-        <div class="mt-4" data-ringkasan-chart>
-            <div class="mb-2 flex items-center justify-between gap-2">
-                <p class="jg-eyebrow">Distribusi Sesi per Jam</p>
-                <p class="text-[11px] jg-muted" data-ringkasan-maks>Maks. {{ $maksSesi }} sesi</p>
-            </div>
-            @foreach ($labelSesi as $jam)
-                @php($jumlahSesi = $distribusi[$jam] ?? 0)
-                <div class="jg-ringkasan-baris"
-                     data-ringkasan-bar
-                     data-waktu="{{ $jam }}"
-                     title="{{ $jam }} · {{ $jumlahSesi }} sesi">
-                    <span class="jg-ringkasan-waktu" data-ringkasan-waktu>{{ $jam }}</span>
-                    <span class="jg-ringkasan-track" aria-hidden="true">
-                        <span class="jg-ringkasan-fill"
-                              data-ringkasan-fill
-                              style="width: {{ $jumlahSesi > 0 ? round($jumlahSesi / $maksSesi * 100) : 0 }}%"></span>
-                    </span>
-                    <span class="jg-ringkasan-jumlah" data-ringkasan-jumlah>{{ $jumlahSesi }}</span>
+        @if ($tampilkanDistribusi)
+            <div class="mt-3" data-ringkasan-chart>
+                <div class="mb-1.5 flex items-center justify-between gap-2">
+                    <p class="jg-eyebrow">Distribusi Sesi per Jam</p>
+                    <p class="text-[11px] jg-muted" data-ringkasan-maks>Maks. {{ $maksSesi }} sesi</p>
                 </div>
-            @endforeach
-        </div>
-        <div class="jg-ringkasan-kosong mt-4" data-ringkasan-kosong hidden>
+                @foreach ($labelSesi as $jam)
+                    @php
+                        $jumlahSesi = $distribusi[$jam] ?? 0;
+                        $jamSelesaiBaris = $jamSelesai[$jam] ?? '--:--';
+                    @endphp
+                    <div class="jg-ringkasan-baris"
+                         data-ringkasan-bar
+                         data-waktu="{{ $jam }}"
+                         title="{{ $jam }} – {{ $jamSelesaiBaris }}">
+                        <span class="jg-ringkasan-waktu" data-ringkasan-waktu>{{ $jam }}</span>
+                        <span class="jg-ringkasan-track" aria-hidden="true">
+                            <span class="jg-ringkasan-fill"
+                                  data-ringkasan-fill
+                                  style="width: {{ $jumlahSesi > 0 ? round($jumlahSesi / $maksSesi * 100) : 0 }}%"></span>
+                        </span>
+                        <span class="jg-ringkasan-selesai" data-ringkasan-selesai>{{ $jamSelesaiBaris }}</span>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+        <div class="jg-ringkasan-kosong {{ $ringkasanRingkas ? 'mt-3' : 'mt-4' }}" data-ringkasan-kosong hidden>
             <x-lucide-calendar-days class="h-5 w-5" aria-hidden="true" />
             <p class="mt-2 text-xs font-bold jg-title">Belum ada jadwal pada hari ini</p>
-            <p class="mt-1 text-[11px] leading-relaxed jg-muted">Pilih hari lain atau tambahkan jadwal untuk melihat distribusi sesi.</p>
+            <p class="mt-1 text-[11px] leading-relaxed jg-muted">
+                {{ $ringkasanRingkas ? 'Pilih hari lain atau tambahkan jadwal untuk melihat ringkasan ini.' : 'Pilih hari lain atau tambahkan jadwal untuk melihat distribusi sesi.' }}
+            </p>
         </div>
     @endif
 

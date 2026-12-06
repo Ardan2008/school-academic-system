@@ -3,6 +3,7 @@
 namespace App\Models\Concerns;
 
 use App\Support\Kelas;
+use App\Support\NamaJurusan;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -28,8 +29,8 @@ trait MilikRombel
     {
         $query->where('kelas', Kelas::normalize($kelas));
 
-        if ($jurusan !== null && $jurusan !== '') {
-            $query->where('jurusan', $jurusan);
+        if ($jurusan !== null && trim($jurusan) !== '') {
+            $query->whereIn('jurusan', NamaJurusan::kandidat($jurusan));
         }
 
         return $query;
@@ -55,10 +56,14 @@ trait MilikRombel
         $jurusan = trim((string) $jurusan);
 
         if ($jurusan !== '') {
-            $query->where(function (Builder $sub) use ($jurusan): void {
-                $sub->whereNull('jurusan')
-                    ->orWhere('jurusan', '')
-                    ->orWhere('jurusan', $jurusan);
+            $kandidat = NamaJurusan::kandidat($jurusan);
+
+            $query->where(function (Builder $sub) use ($kandidat): void {
+                $sub->whereNull('jurusan')->orWhere('jurusan', '');
+
+                if ($kandidat !== []) {
+                    $sub->orWhereIn('jurusan', $kandidat);
+                }
             });
         }
 

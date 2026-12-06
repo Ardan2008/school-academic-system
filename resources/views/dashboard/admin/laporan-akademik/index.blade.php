@@ -73,17 +73,15 @@
 
             {{-- Kelas memakai format yang sama dengan Data Kelas/Siswa, jadi "12-1" tidak tertukar dengan "12-11". --}}
             <div>
-                <label for="filter-kelas" class="mb-1.5 block text-xs font-medium text-slate-500">Kelas</label>
-                <div class="relative">
-                    <select id="filter-kelas" name="kelas"
-                            class="w-full appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-8 text-xs font-medium text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20">
-                        <option value="">Semua Kelas</option>
-                        @foreach ($kelasOptions as $k)
-                            <option value="{{ $k }}" @selected($filter['kelas'] === $k)>{{ $k }}</option>
-                        @endforeach
-                    </select>
-                    <x-lucide-chevron-down class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                </div>
+                <label for="filter-kelas-trigger" class="mb-1.5 block text-xs font-medium text-slate-500">Kelas</label>
+                <x-ui.kelas-selector id="filter-kelas"
+                                     name="kelas"
+                                     title=""
+                                     placeholder="Semua Kelas"
+                                     wrapper-class="w-full"
+                                     select-class="w-full appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-8 text-xs font-medium text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                                     :options="$kelasOptions"
+                                     :selected="$filter['kelas']" />
             </div>
 
             <div>

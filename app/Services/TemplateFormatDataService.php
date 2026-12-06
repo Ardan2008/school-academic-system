@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Jurusan;
 use App\Models\KelasRombel;
 use App\Models\MataPelajaran;
+use App\Models\User;
 use App\Support\Kelas;
 use InvalidArgumentException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -38,11 +39,13 @@ class TemplateFormatDataService
 
     public const TYPE_MATA_PELAJARAN = 'mata_pelajaran';
 
+    public const TYPE_RUANGAN = 'ruangan';
+
     /** @var array<string, array{label: string, description: string, file: string, icon: string, sheet: string}> */
     public const TYPES = [
         self::TYPE_GURU => [
             'label' => 'Data Guru',
-            'description' => 'NIP, nama, email, mata pelajaran, dan status guru.',
+            'description' => 'NIP, nama, email, mata pelajaran, kelas yang diampu, dan status guru.',
             'file' => 'Template_Data_Guru.xlsx',
             'icon' => 'user-round',
             'sheet' => 'Data Guru',
@@ -74,6 +77,13 @@ class TemplateFormatDataService
             'file' => 'Template_Data_Mata_Pelajaran.xlsx',
             'icon' => 'book-open',
             'sheet' => 'Data Mata Pelajaran',
+        ],
+        self::TYPE_RUANGAN => [
+            'label' => 'Data Ruangan',
+            'description' => 'Kode ruangan dan status ruangan.',
+            'file' => 'Template_Data_Ruangan.xlsx',
+            'icon' => 'door-open',
+            'sheet' => 'Data Ruangan',
         ],
     ];
 
@@ -229,6 +239,7 @@ class TemplateFormatDataService
             self::TYPE_SISWA => $this->siswaDefinition(),
             self::TYPE_KELAS => $this->kelasDefinition(),
             self::TYPE_JURUSAN => $this->jurusanDefinition(),
+            self::TYPE_RUANGAN => $this->ruanganDefinition(),
             default => $this->mataPelajaranDefinition(),
         };
     }
@@ -240,22 +251,26 @@ class TemplateFormatDataService
     {
         return [
             'title' => 'Data Guru',
-            'headers' => ['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Status'],
+            'headers' => ['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Kelas yang Diampu', 'Status'],
             'example' => [
                 '198001012005011001',
-                'Contoh Guru Pertama',
-                'contoh.guru@saskansa.sch.id',
+                'Budi Santoso, S.Pd.',
+                'budi.santoso@saskansa.sch.id',
                 $this->contohMataPelajaran(),
+                $this->contohKelasDiampu(),
                 'Aktif',
             ],
-            'text_columns' => [1, 2, 3, 4],
+            'text_columns' => [1, 2, 3, 4, 5, 6],
             'guide' => [
                 'Isi data mulai baris 2. Baris 1 berisi nama kolom dan tidak boleh diubah.',
-                'Semua kolom wajib diisi; jangan mengosongkan kolom mana pun.',
-                'NIP hanya boleh berisi huruf, angka, tanda hubung (-), atau garis miring (/), maksimal 20 karakter.',
+                'NIP, Nama, Email, Mata Pelajaran, dan Status wajib diisi. Kelas yang Diampu boleh dikosongkan jika penugasan belum diatur.',
+                'NIP hanya boleh berisi huruf, angka, tanda hubung (-), atau garis miring (/), maksimal 20 karakter, dan harus unik.',
                 'Email harus berformat valid dan belum dipakai akun lain.',
-                'Mata Pelajaran harus sudah terdaftar di menu Data Mata Pelajaran.',
-                'Status yang diperbolehkan: Aktif, Nonaktif, atau Cuti.',
+                'Mata Pelajaran harus sudah terdaftar di menu Data Mata Pelajaran. Setiap guru hanya memiliki satu mata pelajaran.',
+                'Kelas yang Diampu ditulis dalam satu sel, pisahkan beberapa kelas dengan titik koma (;). Contoh: 10-1 - Rekayasa Perangkat Lunak; 11-1 - Teknik Komputer Jaringan.',
+                'Setiap kelas wajib mencantumkan identitas rombel dan nama jurusan lengkap sesuai data di sistem. Jangan gunakan singkatan jurusan.',
+                'Kelas dan jurusan harus sudah terdaftar di Data Kelas dan Data Jurusan. Sistem tidak membuat kelas, jurusan, atau mata pelajaran baru secara otomatis.',
+                'Status yang diperbolehkan: Aktif atau Nonaktif.',
                 'Baris contoh hanya panduan. Ganti atau hapus baris contoh sebelum file diimpor.',
                 'Simpan file sebagai .xlsx lalu impor melalui tombol Import di halaman Manajemen Akun.',
             ],
@@ -299,17 +314,24 @@ class TemplateFormatDataService
      */
     protected function kelasDefinition(): array
     {
+        $jurusanRpl = $this->contohJurusan();
+        $jurusanTkj = $this->contohJurusanAlternatif($jurusanRpl);
+        $wali = $this->contohWaliKelas();
+
         return [
             'title' => 'Data Kelas',
-            'headers' => ['Kelas', 'Jurusan'],
-            'example' => ['10-1', $this->contohJurusan()],
-            'text_columns' => [1, 2],
+            'headers' => ['No', 'Kelas', 'Jurusan', 'Wali Kelas'],
+            'example' => ['1', '10-1', $jurusanRpl, $wali],
+            'text_columns' => [1, 2, 3, 4],
             'guide' => [
                 'Isi data mulai baris 2. Baris 1 berisi nama kolom dan tidak boleh diubah.',
-                'Semua kolom wajib diisi; jangan mengosongkan kolom mana pun.',
-                'Kelas ditulis dengan angka: "12" untuk satu rombel atau "12-1" untuk tingkat dengan nomor rombel.',
-                'Jurusan harus sudah terdaftar di menu Data Jurusan.',
+                'Kolom No hanya nomor urut dan boleh diisi berurutan.',
+                'Kolom Kelas, Jurusan, dan Wali Kelas wajib diisi sesuai kebutuhan data; kolom Wali Kelas boleh diisi "-" jika belum ada wali kelas.',
+                'Kelas ditulis dalam satu identitas, contoh: 10-1, 10-2, 11-1, 12-1. Tingkat dan rombel digabung dalam kolom Kelas.',
+                'Jurusan harus sudah terdaftar di menu Data Jurusan. Sistem tidak membuat jurusan baru secara otomatis.',
+                'Wali Kelas harus cocok dengan nama Guru yang sudah terdaftar di sistem. Isi "-" atau kosongkan jika belum ada wali kelas.',
                 'Satu kombinasi Kelas dan Jurusan hanya boleh didaftarkan satu kali.',
+                'Jumlah siswa tidak diisi dari Excel; sistem menghitungnya otomatis dari data siswa aktual.',
                 'Baris contoh hanya panduan. Ganti atau hapus baris contoh sebelum file diimpor.',
                 'Simpan file sebagai .xlsx lalu impor melalui tombol Import di halaman Manajemen Akun.',
             ],
@@ -323,14 +345,16 @@ class TemplateFormatDataService
     {
         return [
             'title' => 'Data Jurusan',
-            'headers' => ['Nama Jurusan', 'Status'],
-            'example' => ['Teknik Komputer dan Jaringan', 'aktif'],
-            'text_columns' => [1, 2],
+            'headers' => ['No', 'Jurusan', 'Status'],
+            'example' => ['1', $this->contohJurusan(), 'Aktif'],
+            'text_columns' => [1, 2, 3],
             'guide' => [
                 'Isi data mulai baris 2. Baris 1 berisi nama kolom dan tidak boleh diubah.',
-                'Semua kolom wajib diisi; jangan mengosongkan kolom mana pun.',
+                'Kolom No hanya nomor urut dan boleh diisi berurutan.',
+                'Kolom Jurusan dan Status wajib diisi.',
                 'Nama Jurusan maksimal 120 karakter dan tidak boleh sama dengan jurusan yang sudah terdaftar.',
-                'Status yang diperbolehkan: aktif atau nonaktif.',
+                'Status yang diperbolehkan: Aktif atau Nonaktif.',
+                'Jumlah kelas dan jumlah siswa tidak diisi dari Excel; sistem menghitungnya otomatis dari data aktual.',
                 'Baris contoh hanya panduan. Ganti atau hapus baris contoh sebelum file diimpor.',
                 'Simpan file sebagai .xlsx lalu impor melalui tombol Import di halaman Manajemen Akun.',
             ],
@@ -352,6 +376,28 @@ class TemplateFormatDataService
                 'Semua kolom wajib diisi; jangan mengosongkan kolom mana pun.',
                 'Kode maksimal 20 karakter dan hanya boleh berisi huruf, angka, tanda hubung (-), titik (.), atau garis miring (/).',
                 'Nama Mata Pelajaran maksimal 120 karakter dan tidak boleh sama dengan mata pelajaran yang sudah terdaftar.',
+                'Baris contoh hanya panduan. Ganti atau hapus baris contoh sebelum file diimpor.',
+                'Simpan file sebagai .xlsx lalu impor melalui tombol Import di halaman Manajemen Akun.',
+            ],
+        ];
+    }
+
+    /**
+     * @return array{title: string, headers: array<int, string>, example: array<int, string>, text_columns: array<int, int>, guide: array<int, string>}
+     */
+    protected function ruanganDefinition(): array
+    {
+        return [
+            'title' => 'Data Ruangan',
+            'headers' => ['Kode Ruangan', 'Status Ruangan'],
+            'example' => ['E-201', 'Aktif'],
+            'text_columns' => [1, 2],
+            'guide' => [
+                'Isi data mulai baris 2. Baris 1 berisi nama kolom dan tidak boleh diubah.',
+                'Kolom Kode Ruangan dan Status Ruangan wajib diisi.',
+                'Kode Ruangan maksimal 30 karakter dan harus unik (contoh: E-201, R.101, R.102).',
+                'Status Ruangan yang diperbolehkan hanya Aktif atau Nonaktif.',
+                'Data Ruangan tidak menggunakan kolom nama ruangan, jenis, kapasitas, atau deskripsi tambahan.',
                 'Baris contoh hanya panduan. Ganti atau hapus baris contoh sebelum file diimpor.',
                 'Simpan file sebagai .xlsx lalu impor melalui tombol Import di halaman Manajemen Akun.',
             ],
@@ -422,7 +468,21 @@ class TemplateFormatDataService
         }
         $ws->getRowDimension(2)->setRowHeight(22);
 
-        $ws->getStyle("A1:{$lastColumn}2")->getBorders()->applyFromArray([
+        // Baris kosong untuk pengisian data berikutnya (tetap bergaya tabel).
+        for ($column = 1; $column <= $jumlahKolom; $column++) {
+            $cell = $ws->getCell([$column, 3]);
+            $cell->setValueExplicit('', DataType::TYPE_STRING);
+            if (isset($textColumns[$column])) {
+                $cell->getStyle()->getNumberFormat()->setFormatCode('@');
+            }
+            $cell->getStyle()->applyFromArray([
+                'font' => ['name' => 'Calibri', 'size' => 10, 'color' => ['argb' => XlsxExportService::WARNA_TULISAN]],
+                'alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT, 'vertical' => Alignment::VERTICAL_CENTER],
+            ]);
+        }
+        $ws->getRowDimension(3)->setRowHeight(22);
+
+        $ws->getStyle("A1:{$lastColumn}3")->getBorders()->applyFromArray([
             'allBorders' => [
                 'borderStyle' => Border::BORDER_THIN,
                 'color' => ['argb' => XlsxExportService::WARNA_GARIS],
@@ -435,13 +495,14 @@ class TemplateFormatDataService
 
         foreach ($headers as $index => $header) {
             $terpanjang = max(mb_strlen($header), mb_strlen((string) ($example[$index] ?? '')));
+            $lebarMinimum = $header === 'Kelas yang Diampu' ? 48 : 14;
 
             $ws->getColumnDimensionByColumn($index + 1)
-                ->setWidth(min(max($terpanjang + 4, 14), 46));
+                ->setWidth(min(max($terpanjang + 4, $lebarMinimum), 60));
         }
 
         $ws->freezePane('A2');
-        $ws->setAutoFilter("A1:{$lastColumn}2");
+        $ws->setAutoFilter("A1:{$lastColumn}3");
         $ws->getPageSetup()->setOrientation('landscape');
         $ws->getPageSetup()->setFitToWidth(1);
         $ws->getPageSetup()->setFitToHeight(0);
@@ -476,11 +537,11 @@ class TemplateFormatDataService
         $ws->getRowDimension(1)->setRowHeight(30);
 
         $ws->mergeCells('A2:B2');
-        $ws->setCellValueExplicit(
-            'A2',
-            'Kolom wajib: '.implode(', ', $definition['headers']).'.',
-            DataType::TYPE_STRING
-        );
+        $kolomWajib = implode(', ', $definition['headers']);
+        $catatan = $definition['title'] === 'Data Guru'
+            ? 'Kolom wajib: NIP, Nama, Email, Mata Pelajaran, Status. Kelas yang Diampu boleh dikosongkan jika penugasan belum diatur.'
+            : 'Kolom wajib: '.$kolomWajib.'.';
+        $ws->setCellValueExplicit('A2', $catatan, DataType::TYPE_STRING);
         $ws->getStyle('A2')->applyFromArray([
             'font' => [
                 'name' => 'Calibri',
@@ -542,6 +603,27 @@ class TemplateFormatDataService
             : 'Rekayasa Perangkat Lunak';
     }
 
+    protected function contohJurusanAlternatif(string $selain = ''): string
+    {
+        $nama = Jurusan::query()
+            ->when($selain !== '', fn ($q) => $q->where('nama', '!=', $selain))
+            ->orderBy('nama')
+            ->value('nama');
+
+        if ($nama !== null && trim((string) $nama) !== '') {
+            return trim((string) $nama);
+        }
+
+        return $selain !== 'Teknik Komputer Jaringan' ? 'Teknik Komputer Jaringan' : 'Rekayasa Perangkat Lunak';
+    }
+
+    protected function contohWaliKelas(): string
+    {
+        $nama = User::query()->where('role', 'guru')->orderBy('name')->value('name');
+
+        return $nama !== null && trim((string) $nama) !== '' ? trim((string) $nama) : 'Budi Santoso, S.Pd.';
+    }
+
     protected function contohKelas(string $jurusan): string
     {
         $kelas = KelasRombel::query()
@@ -552,5 +634,23 @@ class TemplateFormatDataService
         return $kelas !== null && trim((string) $kelas) !== ''
             ? Kelas::normalize((string) $kelas)
             : '12-1';
+    }
+
+    protected function contohKelasDiampu(): string
+    {
+        $rombel = KelasRombel::query()
+            ->orderBy('jurusan')
+            ->orderBy('kelas')
+            ->get(['kelas', 'jurusan'])
+            ->map(fn (KelasRombel $item) => Kelas::normalize((string) $item->kelas).' - '.trim((string) $item->jurusan))
+            ->filter(fn (string $item) => ! str_starts_with($item, ' -') && ! str_ends_with($item, '- '))
+            ->unique()
+            ->values();
+
+        if ($rombel->count() >= 2) {
+            return $rombel->take(3)->implode('; ');
+        }
+
+        return '10-1 - Rekayasa Perangkat Lunak; 10-2 - Rekayasa Perangkat Lunak; 11-1 - Teknik Komputer Jaringan';
     }
 }

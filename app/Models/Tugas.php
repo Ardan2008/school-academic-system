@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use DateTimeInterface;
+use Illuminate\Support\Carbon;
 
 /**
  * Tugas yang diberikan guru kepada satu rombel.
@@ -42,9 +44,40 @@ class Tugas extends Model
         return [
             'mata_pelajaran_id' => 'integer',
             'guru_id' => 'integer',
-            'deadline' => 'datetime',
             'ukuran_bytes' => 'integer',
         ];
+    }
+
+    /**
+     * Kolom deadline adalah DATETIME tanpa zona dan merepresentasikan jam WIB.
+     * Jangan biarkan cast datetime Laravel menafsirkannya sebagai UTC.
+     */
+    protected function deadline(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value) => $value === null
+                ? null
+                : Carbon::parse($value, Waktu::ZONA),
+            set: function ($value) {
+                if ($value === null || $value === '') {
+                    return null;
+                }
+
+                if ($value instanceof DateTimeInterface) {
+                    return Carbon::instance($value)
+                        ->setTimezone(Waktu::ZONA)
+                        ->format('Y-m-d H:i:s');
+                }
+
+                $value = trim((string) $value);
+                $hasTimezone = preg_match('/(?:Z|[+-]\\d{2}:?\\d{2})$/i', $value) === 1;
+                $waktu = $hasTimezone
+                    ? Carbon::parse($value)->setTimezone(Waktu::ZONA)
+                    : Carbon::parse($value, Waktu::ZONA);
+
+                return $waktu->format('Y-m-d H:i:s');
+            },
+        );
     }
 
     protected function ukuranFile(): Attribute

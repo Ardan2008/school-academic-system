@@ -3,30 +3,38 @@
 namespace App\Support;
 
 use App\Models\LoginAttempt;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Penanganan percobaan login dan lockout bertahap.
  *
- * Kegagalan ke-1 sampai dengan ke-4 hanya dicatat jumlahnya (tanpa penguncian).
- * Mulai kegagalan ke-5, akun akan dikunci dengan durasi yang naik bertahap.
+ * Setiap masa pembatasan yang selesai memberikan 5 kesempatan baru. Kegagalan
+ * ke-6 pada siklus tersebut memicu lockout 30 detik; setelah lockout berakhir,
+ * kegagalan ke-12 memicu 60 detik, dan seterusnya mengikuti DURATIONS.
  * Seluruh validasi dan perhitungan lockout dilakukan di server sehingga tidak
  * bisa dilewati hanya dengan refresh halaman atau manipulasi frontend.
  */
 class LoginLockout
 {
     /**
-     * Jumlah kegagalan sebelum lockout aktif.
+     * Jumlah kesempatan login pada setiap masa pembatasan.
      */
     public const THRESHOLD = 5;
 
     /**
-     * Durasi lockout (detik) untuk kegagalan ke-5 sampai ke-9.
+     * satu siklus = 5 kesempatan + 1 kegagalan pemicu lockout.
+     */
+    public const CYCLE_SIZE = self::THRESHOLD + 1;
+
+    /**
+     * Durasi lockout (detik) untuk tingkat pembatasan ke-1 sampai ke-5.
      * Urut: 30s, 60s, 2 menit, 5 menit, 10 menit.
      */
     public const DURATIONS = [30, 60, 120, 300, 600];
 
     /**
-     * Durasi dasar untuk kegagalan ke-10 ke atas (terus berlipat).
+     * Durasi dasar untuk tingkat pembatasan ke-6 ke atas (terus berlipat).
      */
     public const BASE_DURATION = 600;
 
@@ -56,7 +64,7 @@ class LoginLockout
             return null;
         }
 
-        return (int) $record->locked_until->diffInSeconds(now(), true);
+        return (int) ceil($record->locked_until->diffInSeconds(now(), true));
     }
 
     public static function isLocked(string $email): bool
@@ -65,10 +73,26 @@ class LoginLockout
     }
 
     /**
+     * Urutan kegagalan dalam siklus berjalan (1 sampai THRESHOLD, lalu 0).
+     */
+    public static function attemptInCycle(int $attempts): int
+    {
+        return $attempts % static::CYCLE_SIZE;
+    }
+
+    /**
+     * Tingkat pembatasan: 0 untuk 30 detik, 1 untuk 60 detik, dan seterusnya.
+     */
+    public static function lockoutLevel(int $attempts): int
+    {
+        return max(0, intdiv($attempts, static::CYCLE_SIZE) - 1);
+    }
+
+    /**
      * Catat satu percobaan login yang gagal.
      *
-     * Kegagalan ke-5 ke atas memicu penguncian dengan durasi bertahap;
-     * kegagalan ke-1 sampai ke-4 hanya menaikkan hitungan (retry_after null).
+     * Lima kegagalan pertama pada setiap siklus hanya menaikkan hitungan.
+     * Kegagalan ke-6 pada siklus itu memicu lockout dengan durasi bertahap.
      * Saat masih dalam masa lockout, hitungan tidak dinaikkan.
      *
      * @return array{attempts: int, retry_after: int|null}
@@ -77,36 +101,46 @@ class LoginLockout
     {
         $email = static::normalizeEmail($email);
 
-        $record = LoginAttempt::firstOrNew(['email' => $email], ['attempts' => 0]);
+        return DB::transaction(function () use ($email): array {
+            try {
+                LoginAttempt::firstOrCreate(['email' => $email], ['attempts' => 0]);
+            } catch (QueryException $e) {
+                if (! LoginAttempt::where('email', $email)->exists()) {
+                    throw $e;
+                }
+            }
 
-        // Masih dalam masa lockout -> tidak menambah hitungan.
-        if ($record->locked_until && $record->locked_until > now()) {
+            $record = LoginAttempt::where('email', $email)->lockForUpdate()->firstOrFail();
+
+            // Masih dalam masa lockout -> tidak menambah hitungan.
+            if ($record->locked_until && $record->locked_until > now()) {
+                return [
+                    'attempts' => (int) $record->attempts,
+                    'retry_after' => (int) ceil($record->locked_until->diffInSeconds(now(), true)),
+                ];
+            }
+
+            $record->attempts = (int) $record->attempts + 1;
+            $duration = static::attemptInCycle((int) $record->attempts) === 0
+                ? static::durationFor((int) $record->attempts)
+                : null;
+            $record->locked_until = $duration ? now()->addSeconds($duration) : null;
+            $record->save();
+
             return [
                 'attempts' => (int) $record->attempts,
-                'retry_after' => (int) $record->locked_until->diffInSeconds(now(), true),
+                'retry_after' => $duration,
             ];
-        }
-
-        $record->attempts = (int) $record->attempts + 1;
-        $duration = $record->attempts >= static::THRESHOLD
-            ? static::durationFor($record->attempts)
-            : null;
-        $record->locked_until = $duration ? now()->addSeconds($duration) : null;
-        $record->save();
-
-        return [
-            'attempts' => (int) $record->attempts,
-            'retry_after' => $duration,
-        ];
+        });
     }
 
     /**
-     * Durasi lockout (detik) untuk kegagalan ke-5 ke atas.
-     * Ke-5=30s, ke-6=60s, ke-7=2m, ke-8=5m, ke-9=10m, ke-10=20m, lalu berlipat dua.
+     * Durasi lockout (detik) untuk kegagalan pemicu pada setiap siklus.
+     * Ke-6=30s, ke-12=60s, ke-18=2m, ke-24=5m, ke-30=10m, ke-36=20m, lalu berlipat dua.
      */
     public static function durationFor(int $attempts): int
     {
-        $index = $attempts - static::THRESHOLD;
+        $index = static::lockoutLevel($attempts);
         $baseCount = count(static::DURATIONS);
 
         if ($index < $baseCount) {

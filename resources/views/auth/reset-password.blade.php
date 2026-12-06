@@ -11,7 +11,7 @@
         <div class="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl ring-1 ring-slate-100 sm:p-8">
 
             <a
-                href="{{ route('login') }}"
+                href="{{ $loginRoute }}"
                 class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-blue-600"
             >
                 <x-lucide-arrow-left class="h-4 w-4" />
@@ -139,7 +139,7 @@
                     </p>
 
                     <a
-                        href="{{ route('login') }}"
+                        href="{{ $loginRoute }}"
                         class="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-700 px-4 py-3
                                text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition
                                hover:bg-blue-800 focus-visible:outline-2
@@ -158,6 +158,13 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
+        @if (! $tokenRecord)
+            window.saskansaToast?.error(
+                'Tautan atur ulang password ini tidak valid, kedaluwarsa, atau sudah digunakan. Silakan ajukan pengajuan baru.',
+                'Tautan Tidak Berlaku'
+            );
+        @endif
+
         const form = document.getElementById('reset-form');
 
         if (!form) {
@@ -285,6 +292,7 @@
 
                 await Swal.fire({
                     icon: 'success',
+                    saskansaTungguToast: true,
                     title: 'Password Diganti',
                     text: data.message,
                     showConfirmButton: false,

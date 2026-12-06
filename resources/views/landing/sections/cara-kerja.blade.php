@@ -1,5 +1,5 @@
 @php
-    $loginFields = collect(\App\Support\LoginIdentifier::frontendPayload())
+    $loginFields = collect(\App\Support\LoginIdentifier::frontendPayload(\App\Support\LoginIdentifier::portalRoles()))
         ->map(fn (array $meta) => $meta['label'] . ': ' . $meta['input_label'] . ' dan password')
         ->values()
         ->all();
@@ -8,27 +8,42 @@
         [
             'icon' => 'log-in',
             'title' => 'Pilih Role & Login',
-            'text' => 'Pilih role yang kamu gunakan, lalu isi data login sesuai role tersebut.',
+            'text' => 'Pilih role yang digunakan, kemudian masukkan informasi login sesuai akun masing-masing.',
             'points' => $loginFields,
         ],
         [
             'icon' => 'key-round',
             'title' => 'Buat Password Baru',
-            'text' => 'Form ini hanya muncul satu kali saat kunjungan pertama.',
+            'text' => 'Buat password pribadi untuk menjaga keamanan akun.',
             'points' => [
-                'Berlaku untuk role Guru dan Siswa',
-                'Ganti password bawaan dengan password pilihanmu',
-                'Setelah berhasil, langsung menuju dashboard',
+                'Berlaku untuk role Guru dan Siswa.',
+                'Ganti password bawaan dengan password pribadi.',
+                'Proses ini dilakukan satu kali saat login pertama apabila diwajibkan oleh sistem.',
             ],
         ],
         [
             'icon' => 'layout-dashboard',
             'title' => 'Akses Dashboard',
-            'text' => 'Setiap role diarahkan ke dashboard sesuai hak akses masing-masing.',
-            'points' => [
-                'Admin: kelola data master, akun, laporan, dan backup database',
-                'Guru: pantau data siswa, input nilai, rekap nilai, dan laporan',
-                'Siswa: lihat jadwal, tugas & materi, riwayat akademik, dan rapor',
+            'text' => 'Setelah berhasil login, pengguna akan diarahkan ke dashboard sesuai role dan hak akses masing-masing.',
+            'groups' => [
+                [
+                    'label' => 'Guru',
+                    'items' => [
+                        'Memantau data siswa.',
+                        'Mengelola tugas dan materi.',
+                        'Menginput dan mengelola nilai.',
+                        'Melihat rekap nilai dan laporan.',
+                    ],
+                ],
+                [
+                    'label' => 'Siswa',
+                    'items' => [
+                        'Melihat jadwal pelajaran.',
+                        'Mengakses tugas dan materi.',
+                        'Mengumpulkan tugas.',
+                        'Melihat hasil penilaian dan riwayat akademik.',
+                    ],
+                ],
             ],
         ],
     ];
@@ -269,7 +284,35 @@
                             </p>
 
                             {{-- Rincian singkat (opsional, misal isian login per role) --}}
-                            @if (! empty($step['points']))
+                            @if (! empty($step['groups']))
+                                <div class="mt-3 space-y-3 sm:mt-2.5">
+                                    @foreach ($step['groups'] as $group)
+                                        <div>
+                                            <p
+                                                class="text-[11px] font-semibold uppercase
+                                                       tracking-wider text-blue-600"
+                                            >
+                                                {{ $group['label'] }}
+                                            </p>
+
+                                            <ul class="mt-1.5 space-y-1.5">
+                                                @foreach ($group['items'] as $point)
+                                                    <li class="flex items-start gap-2 text-[13px] leading-5
+                                                               text-gray-500 sm:text-xs">
+                                                        <span
+                                                            aria-hidden="true"
+                                                            class="mt-1.5 h-1 w-1 shrink-0
+                                                                   rounded-full bg-blue-500"
+                                                        ></span>
+
+                                                        <span>{{ $point }}</span>
+                                                    </li>
+                                                @endforeach
+                                            </ul>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @elseif (! empty($step['points']))
                                 <ul class="mt-3 space-y-1.5 sm:mt-2.5">
                                     @foreach ($step['points'] as $point)
                                         <li class="flex items-start gap-2 text-[13px] leading-5

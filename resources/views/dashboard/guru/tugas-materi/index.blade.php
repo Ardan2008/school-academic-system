@@ -125,8 +125,9 @@
             </div>
         @endif
 
+        <div data-pagination-region="tugas-materi-guru">
         <div class="mt-5 flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-100 bg-white p-1 shadow-sm sm:mt-6">
-            <a href="{{ $tabUrl('tugas') }}"
+            <a href="{{ $tabUrl('tugas') }}" data-pagination-link
                @class([
                     'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition',
                     'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $tab === 'tugas',
@@ -141,7 +142,7 @@
                 ])>{{ $tugas->total() }}</span>
             </a>
 
-            <a href="{{ $tabUrl('materi') }}"
+            <a href="{{ $tabUrl('materi') }}" data-pagination-link
                @class([
                     'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition',
                     'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $tab === 'materi',
@@ -158,62 +159,58 @@
         </div>
 
         <form method="GET" action="{{ route('dashboard.guru.tugas-materi.index') }}"
+              data-pagination-filter data-pagination-target="tugas-materi-guru"
               class="mt-4 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm sm:p-4">
             <input type="hidden" name="tab" value="{{ $tab }}">
 
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div class="relative min-w-0 flex-1">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+                <div class="relative sm:col-span-2 lg:col-span-4">
                     <label for="tugas-materi-search" class="sr-only">Cari tugas atau materi</label>
-                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                    <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
                         <x-lucide-search class="h-4 w-4" />
                     </span>
                     <input id="tugas-materi-search" type="search" name="q" value="{{ $filters['q'] }}"
                            placeholder="Cari judul atau deskripsi..."
-                           class="h-10 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 placeholder-slate-400 transition focus:border-primary-50 focus:outline-none focus:ring-2 focus:ring-primary-50/30">
+                           class="h-10 w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-3 text-sm text-slate-800 placeholder-slate-400 transition focus:border-primary-50 focus:outline-none focus:ring-2 focus:ring-primary-50/30">
                 </div>
 
-                <select name="mapel_id" aria-label="Filter mata pelajaran"
-                        class="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
-                    <option value="">Semua Mapel</option>
-                    @foreach ($mapel as $m)
-                        <option value="{{ $m->id }}" @selected((int) $filters['mapel_id'] === (int) $m->id)>
-                            {{ $m->nama }}
-                        </option>
-                    @endforeach
-                </select>
-
-                <select name="rombel" aria-label="Filter kelas"
-                        class="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
-                    <option value="">Semua Kelas</option>
-                    @foreach ($rombelOptions as $opsi)
-                        <option value="{{ $opsi['value'] }}" @selected(($filters['rombel']['kelas'] ?? null) === explode('|', $opsi['value'])[0] && ($filters['rombel']['jurusan'] ?? '') === (explode('|', $opsi['value'])[1] ?? ''))>
-                            {{ $opsi['label'] }}
-                        </option>
-                    @endforeach
-                </select>
+                <div class="sm:col-span-1 lg:col-span-3">
+                    <x-ui.kelas-selector
+                        name="rombel"
+                        :options="$rombelOptions"
+                        :selected="$filters['rombel'] ? $filters['rombel']['kelas'].'|'.$filters['rombel']['jurusan'] : ''"
+                        mode="filter"
+                        placeholder="Semua Kelas"
+                        wrapper-class="w-full"
+                        select-class="jg-select appearance-none" />
+                </div>
 
                 @if ($tab === 'tugas')
-                    <select name="status" aria-label="Filter status tugas"
-                            class="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
-                        <option value="">Semua Status</option>
-                        <option value="aktif" @selected($filters['status'] === 'aktif')>Aktif</option>
-                        <option value="lewat" @selected($filters['status'] === 'lewat')>Lewat Tenggat</option>
-                    </select>
+                    <div class="sm:col-span-1 lg:col-span-2">
+                        <select name="status" aria-label="Filter status tugas"
+                                class="h-10 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
+                            <option value="">Semua Status</option>
+                            <option value="aktif" @selected($filters['status'] === 'aktif')>Aktif</option>
+                            <option value="lewat" @selected($filters['status'] === 'lewat')>Lewat Tenggat</option>
+                        </select>
+                    </div>
                 @endif
 
-                <button type="submit"
-                        class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary-60 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-70">
-                    <x-lucide-search class="h-4 w-4" />
-                    Cari
-                </button>
+                <div class="flex flex-wrap items-center gap-2 sm:col-span-2 {{ $tab === 'tugas' ? 'lg:col-span-3' : 'lg:col-span-5' }}">
+                    <button type="submit"
+                            class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary-60 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-70">
+                        <x-lucide-search class="h-4 w-4" />
+                        Cari
+                    </button>
 
-                @if ($filters['q'] !== '' || $filters['mapel_id'] !== null || $filters['rombel'] !== null || $filters['status'] !== null)
-                    <a href="{{ route('dashboard.guru.tugas-materi.index', ['tab' => $tab]) }}"
-                       class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
-                        <x-lucide-rotate-ccw class="h-4 w-4" />
-                        Reset
-                    </a>
-                @endif
+                    @if ($filters['q'] !== '' || $filters['rombel'] !== null || $filters['status'] !== null)
+                        <a href="{{ route('dashboard.guru.tugas-materi.index', ['tab' => $tab]) }}" data-pagination-link
+                           class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
+                            <x-lucide-rotate-ccw class="h-4 w-4" />
+                            Reset
+                        </a>
+                    @endif
+                </div>
             </div>
         </form>
 
@@ -281,18 +278,18 @@
                                 </div>
 
                                 <div>
-                                    <label for="tugas-edit-rombel" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
-                                    <select id="tugas-edit-rombel" name="rombel" required @disabled(! $bisaKelola) @error('rombel') aria-invalid="true" @enderror
-                                            class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400">
-                                        <option value="">Pilih kelas…</option>
-                                        @foreach ($pasangan as $item)
-                                            <option value="{{ $item['kelas'].'|'.$item['jurusan'] }}"
-                                                    data-mapel="{{ $item['mata_pelajaran_id'] }}"
-                                                    @selected($tugasRombel === $item['kelas'].'|'.$item['jurusan'])>
-                                                Kelas {{ $item['kelas'] }}@if ($item['jurusan'] !== '') — {{ $item['jurusan'] }}@endif
-                                            </option>
-                                        @endforeach
-                                    </select>
+                                    <label for="tugas-edit-rombel-trigger" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
+                                    <x-ui.kelas-selector
+                                        id="tugas-edit-rombel"
+                                        name="rombel"
+                                        :options="$rombelOptions"
+                                        :selected="$tugasRombel"
+                                        mode="form"
+                                        :selected-with-detail="true"
+                                        placeholder="Pilih kelas..."
+                                        :required="true"
+                                        :disabled="! $bisaKelola"
+                                        select-class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400" />
                                     @error('rombel')
                                         <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
                                     @enderror
@@ -319,16 +316,25 @@
                                     @enderror
                                 </div>
 
-                                <div class="sm:col-span-2">
-                                    <label for="tugas-edit-deadline" class="mb-1 block text-xs font-medium text-slate-600">Tenggat</label>
-                                    <input id="tugas-edit-deadline" type="datetime-local" name="deadline"
-                                           value="{{ old('deadline', $formTugas?->deadline?->format('Y-m-d\TH:i')) }}"
-                                           @error('deadline') aria-invalid="true" @enderror
-                                           class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
-                                    <p class="mt-1 text-[11px] text-slate-400">Kosongkan bila tugas tidak memiliki tenggat.</p>
-                                    @error('deadline')
-                                        <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
-                                    @enderror
+                                <div class="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                                    <div>
+                                        <label for="tugas-edit-deadline-date" class="mb-1 block text-xs font-medium text-slate-600">Tanggal Tenggat</label>
+                                        <input id="tugas-edit-deadline-date" type="date" name="deadline_date"
+                                               value="{{ old('deadline_date', $formTugas?->deadline?->format('Y-m-d')) }}"
+                                               @error('deadline_date') aria-invalid="true" @enderror
+                                               class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
+                                        @error('deadline_date')
+                                            <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                    <div>
+                                        <label for="tugas-edit-deadline-time" class="mb-1 block text-xs font-medium text-slate-600">Waktu Tenggat</label>
+                                        <x-ui.deadline-time-picker id="tugas-edit-deadline-time" name="deadline_time" :value="old('deadline_time', $formTugas?->deadline?->format('H:i'))" :invalid="$errors->has('deadline_time')" />
+                                        @error('deadline_time')
+                                            <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                    <p class="text-[11px] text-slate-400 sm:col-span-2">Kosongkan tanggal dan waktu bila tugas tidak memiliki tenggat.</p>
                                 </div>
 
                                 <div class="sm:col-span-2" data-file-uploader="edit-tugas">
@@ -363,7 +369,7 @@
                                             <p class="mt-2 text-sm font-medium text-slate-700">Drag &amp; Drop file di sini</p>
                                             <p class="mt-0.5 text-xs text-slate-500">atau pilih file dari perangkat Anda</p>
                                             <button type="button" data-pilih-file class="mt-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2185F5] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1b74d8]"><x-lucide-folder-open class="h-4 w-4" /> Pilih File</button>
-                                            <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR &middot; Maksimal 10 MB</p>
+                                            <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR &middot; Maksimal 20 MB</p>
                                         </div>
                                         <div data-new-file-card data-file-card class="hidden rounded-xl border border-slate-200 bg-white p-3">
                                             <div class="flex items-start gap-3">
@@ -445,11 +451,10 @@
                                     <td class="px-4 py-3.5">
                                         @if ($item->deadline !== null)
                                             <p class="tabular-nums text-slate-700">{{ \App\Support\Waktu::tanggalJam($item->deadline) }}</p>
-                                            <p @class([
-                                                'mt-0.5 text-xs font-medium',
-                                                'text-rose-600' => $item->sudahLewatDeadline(),
-                                                'text-slate-400' => ! $item->sudahLewatDeadline(),
-                                            ])>{{ $item->labelDeadline() }}</p>
+                                            <p class="mt-0.5 inline-flex items-center gap-1 text-xs font-medium tabular-nums text-slate-500" data-deadline-countdown data-deadline="{{ \App\Support\Waktu::zona($item->deadline)->timestamp }}">
+                                                <x-lucide-clock class="h-3 w-3 shrink-0" />
+                                                <span data-countdown-value>00:00:00</span>
+                                            </p>
                                         @else
                                             <span class="text-xs text-slate-400">Tanpa tenggat</span>
                                         @endif
@@ -641,18 +646,18 @@
                                 </div>
 
                                 <div>
-                                    <label for="materi-edit-rombel" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
-                                    <select id="materi-edit-rombel" name="rombel" required @disabled(! $bisaKelola) @error('rombel') aria-invalid="true" @enderror
-                                            class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400">
-                                        <option value="">Pilih kelas…</option>
-                                        @foreach ($pasangan as $item)
-                                            <option value="{{ $item['kelas'].'|'.$item['jurusan'] }}"
-                                                    data-mapel="{{ $item['mata_pelajaran_id'] }}"
-                                                    @selected($materiRombel === $item['kelas'].'|'.$item['jurusan'])>
-                                                Kelas {{ $item['kelas'] }}@if ($item['jurusan'] !== '') — {{ $item['jurusan'] }}@endif
-                                            </option>
-                                        @endforeach
-                                    </select>
+                                    <label for="materi-edit-rombel-trigger" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
+                                    <x-ui.kelas-selector
+                                        id="materi-edit-rombel"
+                                        name="rombel"
+                                        :options="$rombelOptions"
+                                        :selected="$materiRombel"
+                                        mode="form"
+                                        :selected-with-detail="true"
+                                        placeholder="Pilih kelas..."
+                                        :required="true"
+                                        :disabled="! $bisaKelola"
+                                        select-class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400" />
                                     @error('rombel')
                                         <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
                                     @enderror
@@ -701,7 +706,7 @@
                                                     <p data-materi-edit-file-nama class="truncate text-sm font-semibold text-slate-900">{{ $formMateri?->nama_file ?? '-' }}</p>
                                                     <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">File Tersimpan</span>
                                                 </div>
-                                                <p class="mt-0.5 text-xs text-slate-500"><span data-materi-edit-file-format>{{ $formMateri?->format_file ?? '-' }}</span> ? <span data-materi-edit-file-ukuran>{{ $formMateri?->ukuran_file ?? '-' }}</span></p>
+                                                <p class="mt-0.5 text-xs text-slate-500"><span data-materi-edit-file-format>{{ $formMateri?->format_file ?? '-' }}</span> &middot; <span data-materi-edit-file-ukuran>{{ $formMateri?->ukuran_file ?? '-' }}</span></p>
                                                 <div class="mt-2 flex flex-wrap items-center gap-3 text-xs">
                                                     <a data-materi-edit-file-preview data-materi-preview href="{{ $formMateri?->file_path ? route('dashboard.guru.tugas-materi.materi.preview', $formMateri) : '#' }}" target="_blank" rel="noopener" class="{{ $formMateri?->file_path ? 'inline-flex' : 'hidden' }} items-center gap-1 font-medium text-[#2185F5] hover:underline"><x-lucide-eye class="h-3.5 w-3.5" /> Buka</a>
                                                     <a data-materi-edit-file-unduh href="{{ $formMateri?->file_path ? route('dashboard.guru.tugas-materi.materi.unduh', $formMateri) : '#' }}" class="{{ $formMateri?->file_path ? 'inline-flex' : 'hidden' }} items-center gap-1 font-medium text-[#2185F5] hover:underline"><x-lucide-download class="h-3.5 w-3.5" /> Unduh</a>
@@ -720,14 +725,14 @@
                                             <p class="mt-2 text-sm font-medium text-slate-700">Drag &amp; Drop file di sini</p>
                                             <p class="mt-0.5 text-xs text-slate-500">atau pilih file dari perangkat Anda</p>
                                             <button type="button" data-pilih-file class="mt-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2185F5] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1b74d8]"><x-lucide-folder-open class="h-4 w-4" /> Pilih File</button>
-                                            <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR ? Maksimal 20 MB</p>
+                                            <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR &middot; Maksimal 20 MB</p>
                                         </div>
                                         <div data-new-file-card data-file-card class="hidden rounded-xl border border-slate-200 bg-white p-3">
                                             <div class="flex items-start gap-3">
                                                 <span data-file-type-icon class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAF3FF] text-[#2185F5]"><x-lucide-file class="h-5 w-5" /></span>
                                                 <div class="min-w-0 flex-1">
                                                     <p data-file-name class="truncate text-sm font-semibold text-slate-900"></p>
-                                                    <p class="mt-0.5 text-xs text-slate-500"><span data-file-ext></span> ? <span data-file-size></span></p>
+                                                    <p class="mt-0.5 text-xs text-slate-500"><span data-file-ext></span> &middot; <span data-file-size></span></p>
                                                     <p data-file-status class="mt-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-600"><x-lucide-circle-check class="h-3.5 w-3.5" /> <span>Berhasil dipilih</span></p>
                                                 </div>
                                                 <button type="button" data-batal-file class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" aria-label="Batalkan pilihan file"><x-lucide-x class="h-4 w-4" /></button>
@@ -831,18 +836,18 @@
                                     </div>
 
                                     <div>
-                                        <label for="materi-rombel" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
-                                        <select id="materi-rombel" name="rombel" required @disabled(! $bisaKelola) @error('rombel') aria-invalid="true" @enderror
-                                                class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400">
-                                            <option value="">Pilih kelas...</option>
-                                            @foreach ($pasangan as $item)
-                                                <option value="{{ $item['kelas'].'|'.$item['jurusan'] }}"
-                                                        data-mapel="{{ $item['mata_pelajaran_id'] }}"
-                                                        @selected($materiRombel === $item['kelas'].'|'.$item['jurusan'])>
-                                                    Kelas {{ $item['kelas'] }}@if ($item['jurusan'] !== '') · {{ $item['jurusan'] }}@endif
-                                                </option>
-                                            @endforeach
-                                        </select>
+                                        <label for="materi-rombel-trigger" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
+                                        <x-ui.kelas-selector
+                                            id="materi-rombel"
+                                            name="rombel"
+                                            :options="$rombelOptions"
+                                            :selected="$materiRombel"
+                                            mode="form"
+                                            :selected-with-detail="true"
+                                            placeholder="Pilih kelas..."
+                                            :required="true"
+                                            :disabled="! $bisaKelola"
+                                            select-class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400" />
                                         @error('rombel')
                                             <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
                                         @enderror
@@ -888,14 +893,14 @@
                                             <p class="mt-2 text-sm font-medium text-slate-700">Drag &amp; Drop file di sini</p>
                                             <p class="mt-0.5 text-xs text-slate-500">atau pilih file dari perangkat Anda</p>
                                             <button type="button" data-pilih-file class="mt-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2185F5] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1b74d8]"><x-lucide-folder-open class="h-4 w-4" /> Pilih File</button>
-                                            <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR ? Maksimal 20 MB</p>
+                                            <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR &middot; Maksimal 20 MB</p>
                                         </div>
                                         <div data-new-file-card data-file-card class="mt-3 hidden rounded-xl border border-slate-200 bg-white p-3">
                                             <div class="flex items-start gap-3">
                                                 <span data-file-type-icon class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAF3FF] text-[#2185F5]"><x-lucide-file class="h-5 w-5" /></span>
                                                 <div class="min-w-0 flex-1">
                                                     <p data-file-name class="truncate text-sm font-semibold text-slate-900"></p>
-                                                    <p class="mt-0.5 text-xs text-slate-500"><span data-file-ext></span> ? <span data-file-size></span></p>
+                                                    <p class="mt-0.5 text-xs text-slate-500"><span data-file-ext></span> &middot; <span data-file-size></span></p>
                                                     <p data-file-status class="mt-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-600"><x-lucide-circle-check class="h-3.5 w-3.5" /> <span>Berhasil dipilih</span></p>
                                                 </div>
                                                 <button type="button" data-batal-file class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" aria-label="Batalkan pilihan file"><x-lucide-x class="h-4 w-4" /></button>
@@ -1202,18 +1207,18 @@
                                 </div>
 
                                 <div>
-                                    <label for="tugas-rombel" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
-                                    <select id="tugas-rombel" name="rombel" required @disabled(! $bisaKelola) @error('rombel') aria-invalid="true" @enderror
-                                            class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400">
-                                        <option value="">Pilih kelas...</option>
-                                        @foreach ($pasangan as $item)
-                                            <option value="{{ $item['kelas'].'|'.$item['jurusan'] }}"
-                                                    data-mapel="{{ $item['mata_pelajaran_id'] }}"
-                                                    @selected($tugasRombel === $item['kelas'].'|'.$item['jurusan'])>
-                                                Kelas {{ $item['kelas'] }}@if ($item['jurusan'] !== '') · {{ $item['jurusan'] }}@endif
-                                            </option>
-                                        @endforeach
-                                    </select>
+                                    <label for="tugas-rombel-trigger" class="mb-1 block text-xs font-medium text-slate-600">Kelas</label>
+                                    <x-ui.kelas-selector
+                                        id="tugas-rombel"
+                                        name="rombel"
+                                        :options="$rombelOptions"
+                                        :selected="$tugasRombel"
+                                        mode="form"
+                                        :selected-with-detail="true"
+                                        placeholder="Pilih kelas..."
+                                        :required="true"
+                                        :disabled="! $bisaKelola"
+                                        select-class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30 disabled:bg-slate-50 disabled:text-slate-400" />
                                     @error('rombel')
                                         <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
                                     @enderror
@@ -1240,16 +1245,25 @@
                                     @enderror
                                 </div>
 
-                                <div class="sm:col-span-2">
-                                    <label for="tugas-deadline" class="mb-1 block text-xs font-medium text-slate-600">Tenggat</label>
-                                    <input id="tugas-deadline" type="datetime-local" name="deadline"
-                                           value="{{ old('deadline') }}"
-                                           @error('deadline') aria-invalid="true" @enderror
-                                           class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
-                                    <p class="mt-1 text-[11px] text-slate-400">Kosongkan bila tugas tidak memiliki tenggat.</p>
-                                    @error('deadline')
-                                        <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
-                                    @enderror
+                                <div class="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                                    <div>
+                                        <label for="tugas-deadline-date" class="mb-1 block text-xs font-medium text-slate-600">Tanggal Tenggat</label>
+                                        <input id="tugas-deadline-date" type="date" name="deadline_date"
+                                               value="{{ old('deadline_date') }}"
+                                               @error('deadline_date') aria-invalid="true" @enderror
+                                               class="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
+                                        @error('deadline_date')
+                                            <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                    <div>
+                                        <label for="tugas-deadline-time" class="mb-1 block text-xs font-medium text-slate-600">Waktu Tenggat</label>
+                                        <x-ui.deadline-time-picker id="tugas-deadline-time" name="deadline_time" :value="old('deadline_time')" :invalid="$errors->has('deadline_time')" />
+                                        @error('deadline_time')
+                                            <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                    <p class="text-[11px] text-slate-400 sm:col-span-2">Kosongkan tanggal dan waktu bila tugas tidak memiliki tenggat.</p>
                                 </div>
 
                                 <div class="sm:col-span-2" data-file-uploader="add-tugas">
@@ -1260,7 +1274,7 @@
                                         <p class="mt-2 text-sm font-medium text-slate-700">Drag &amp; Drop file di sini</p>
                                         <p class="mt-0.5 text-xs text-slate-500">atau pilih file dari perangkat Anda</p>
                                         <button type="button" data-pilih-file class="mt-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2185F5] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1b74d8]"><x-lucide-folder-open class="h-4 w-4" /> Pilih File</button>
-                                        <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR &middot; Maksimal 10 MB</p>
+                                        <p class="mt-3 text-[11px] text-slate-400">Format: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, ZIP, RAR &middot; Maksimal 20 MB</p>
                                     </div>
                                     <div data-new-file-card data-file-card class="mt-3 hidden rounded-xl border border-slate-200 bg-white p-3">
                                         <div class="flex items-start gap-3">
@@ -1304,9 +1318,43 @@
                 </div>
             </div>
         @endunless
+        </div>
 
         <script>
+            (() => {
+                const key = '__saskansaDeadlineTimer';
+                if (window[key]) return;
+                const pad = (value) => String(value).padStart(2, '0');
+                const update = () => document.querySelectorAll('[data-deadline-countdown]').forEach((element) => {
+                    const deadline = Number(element.dataset.deadline) * 1000;
+                    const now = Date.now();
+                    const delta = Math.trunc((deadline - now) / 1000);
+                    let seconds = Math.abs(delta);
+                    const days = Math.floor(seconds / 86400);
+                    seconds %= 86400;
+                    const time = `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
+                    const late = delta < 0;
+                    const value = element.querySelector('[data-countdown-value]');
+                    if (value) value.textContent = `${late ? 'Terlambat ' : ''}${days ? `${days} hari ` : ''}${time}`;
+                    element.classList.toggle('text-rose-600', late);
+                    element.classList.toggle('text-amber-600', !late && deadline - now <= 86400000);
+                    element.classList.toggle('text-primary-60', !late && deadline - now > 86400000);
+                    element.classList.remove('text-slate-500');
+                });
+                update();
+                window[key] = window.setInterval(update, 1000);
+                window.addEventListener('pagehide', () => window.clearInterval(window[key]), { once: true });
+            })();
+        </script>
+        <script>
             (function () {
+                let initAbort = null;
+
+                function initTugasMateri() {
+                    initAbort?.abort();
+                    initAbort = new AbortController();
+                    const signal = initAbort.signal;
+
                 function init(mapelId, rombelId) {
                     const mapel = document.getElementById(mapelId);
                     const rombel = document.getElementById(rombelId);
@@ -1318,21 +1366,31 @@
                     const semua = Array.from(rombel.querySelectorAll('option[data-mapel]')).map((option) => ({
                         value: option.value,
                         label: option.textContent.trim(),
+                        detail: option.dataset.detail || '',
+                        tingkat: option.dataset.tingkat || '',
                         mapel: option.dataset.mapel,
                     }));
+                    const placeholder = rombel.querySelector('option[value=""]')?.textContent?.trim() || 'Pilih kelas...';
 
                     function saring() {
                         const terpilih = rombel.value;
                         const mapelTerpilih = mapel.value;
                         const sesuai = semua.filter((option) => option.mapel === mapelTerpilih);
 
-                        rombel.innerHTML = '<option value="">Pilih kelas...</option>';
+                        rombel.innerHTML = '';
+                        const kosong = document.createElement('option');
+                        kosong.value = '';
+                        kosong.textContent = placeholder;
+                        kosong.hidden = true;
+                        rombel.appendChild(kosong);
 
                         sesuai.forEach((option) => {
                             const el = document.createElement('option');
                             el.value = option.value;
                             el.textContent = option.label;
                             el.dataset.mapel = option.mapel;
+                            if (option.detail) el.dataset.detail = option.detail;
+                            if (option.tingkat) el.dataset.tingkat = option.tingkat;
 
                             if (option.value === terpilih) {
                                 el.selected = true;
@@ -1344,6 +1402,8 @@
                         if (!sesuai.some((option) => option.value === terpilih)) {
                             rombel.value = '';
                         }
+
+                        rombel.dispatchEvent(new Event('change', { bubbles: true }));
                     }
 
                     saring();
@@ -1413,7 +1473,7 @@
 
                 const mimeMapLampiran = @json(\App\Support\FileMateri::MIME);
                 const batasUkuranMateri = {{ \App\Support\FileMateri::MAX_UKURAN_KB * 1024 }};
-                const batasUkuranTugas = 10 * 1024 * 1024;
+                const batasUkuranTugas = batasUkuranMateri;
 
                 function formatUkuranLampiran(byte) {
                     if (!Number.isFinite(byte) || byte < 0) return '-';
@@ -1439,7 +1499,7 @@
                     const tipe = (root.dataset.fileUploader || root.dataset.materiUploader || '');
                     const isTugas = tipe.indexOf('tugas') !== -1;
                     const batasUkuran = isTugas ? batasUkuranTugas : batasUkuranMateri;
-                    const batasLabel = isTugas ? '10 MB' : '20 MB';
+                    const batasLabel = '20 MB';
                     const input = root.querySelector('input[type="file"]');
                     const dropzone = root.querySelector('[data-dropzone]');
                     const pilihBtn = root.querySelector('[data-pilih-file]');
@@ -1677,7 +1737,7 @@
 
                     document.addEventListener('keydown', (event) => {
                         if (event.key === 'Escape' && tambahMateriModal.dataset.open === 'true') tutup();
-                    });
+                    }, { signal });
 
                     form.addEventListener('submit', (event) => {
                         if (submitting) {
@@ -1776,7 +1836,7 @@
                     detailModal.querySelectorAll('[data-materi-close]').forEach((button) => button.addEventListener('click', tutup));
                     document.addEventListener('keydown', (event) => {
                         if (event.key === 'Escape' && detailModal.dataset.open === 'true') tutup();
-                    });
+                    }, { signal });
                 }
 
                 const modal = document.getElementById('tugas-modal');
@@ -1827,7 +1887,7 @@
 
                     document.addEventListener('keydown', (event) => {
                         if (event.key === 'Escape' && modal.dataset.open === 'true') tutup();
-                    });
+                    }, { signal });
 
                     form.addEventListener('submit', (event) => {
                         if (submitting) {
@@ -1859,7 +1919,8 @@
                     const mapelInput = document.getElementById('tugas-edit-mapel');
                     const judul = document.getElementById('tugas-edit-judul');
                     const desk = document.getElementById('tugas-edit-deskripsi');
-                    const deadline = document.getElementById('tugas-edit-deadline');
+                    const deadlineDate = document.getElementById('tugas-edit-deadline-date');
+                    const deadlineTime = document.getElementById('tugas-edit-deadline-time');
                     const simpan = modalEl.querySelector('[data-tugas-edit-simpan]');
                     const simpanLabel = modalEl.querySelector('[data-tugas-edit-simpan-label]');
                     let trigger = null;
@@ -1887,7 +1948,9 @@
                         if (mapelInput) mapelInput.value = d.mapelId || '';
                         if (judul) judul.value = d.judul || '';
                         if (desk) desk.value = d.deskripsi || '';
-                        if (deadline) deadline.value = d.deadline || '';
+                        const [tanggalDeadline = '', waktuDeadline = ''] = (d.deadline || '').split('T');
+                        if (deadlineDate) deadlineDate.value = tanggalDeadline;
+                        if (deadlineTime) deadlineTime.value = waktuDeadline.slice(0, 5);
                         setRombelValue('tugas-edit-mapel', 'tugas-edit-rombel', d.mapelId, d.rombel || '');
                         editTugasUploader?.resetToStored({
                             has: d.hasFile === '1',
@@ -1913,9 +1976,9 @@
                     document.querySelectorAll('[data-edit-tugas-trigger]').forEach((btn) => btn.addEventListener('click', () => buka(btn)));
                     modalEl.querySelectorAll('[data-tugas-edit-close]').forEach((btn) => btn.addEventListener('click', () => { if (!submitting) ctrl?.hide(); }));
                     modalEl.querySelector('[data-tugas-edit-backdrop]')?.addEventListener('click', () => { if (!submitting) ctrl?.hide(); });
-                    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalEl.dataset.open === 'true' && !submitting) ctrl?.hide(); });
+                    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalEl.dataset.open === 'true' && !submitting) ctrl?.hide(); }, { signal });
                     form?.addEventListener('submit', (e) => { if (submitting) { e.preventDefault(); return; } submitting = true; if (simpan) simpan.disabled = true; if (simpanLabel) simpanLabel.textContent = 'Menyimpan...'; editTugasUploader?.markUploading(); });
-                    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', pasangChange, { once: true });
+                    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', pasangChange, { once: true, signal });
                     else pasangChange();
                 })();
 
@@ -1985,11 +2048,24 @@
                     document.querySelectorAll('[data-edit-materi-trigger]').forEach((btn) => btn.addEventListener('click', () => buka(btn)));
                     modalEl.querySelectorAll('[data-materi-form-close], [data-materi-edit-batal]').forEach((btn) => btn.addEventListener('click', (e) => { e.preventDefault?.(); if (!submitting) ctrl?.hide(); }));
                     modalEl.querySelector('[data-materi-form-backdrop]')?.addEventListener('click', () => { if (!submitting) ctrl?.hide(); });
-                    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalEl.dataset.open === 'true' && !submitting) ctrl?.hide(); });
+                    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalEl.dataset.open === 'true' && !submitting) ctrl?.hide(); }, { signal });
                     form?.addEventListener('submit', (e) => { if (submitting) { e.preventDefault(); return; } submitting = true; if (simpan) simpan.disabled = true; if (simpanLabel) simpanLabel.textContent = 'Menyimpan...'; editMateriUploader?.markUploading(); });
-                    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', pasangChange, { once: true });
+                    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', pasangChange, { once: true, signal });
                     else pasangChange();
                 })();
+
+                } // end initTugasMateri
+
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', initTugasMateri, { once: true });
+                } else {
+                    initTugasMateri();
+                }
+
+                document.addEventListener('saskansa:pagination:updated', (event) => {
+                    const region = event.detail?.region;
+                    if (region?.dataset?.paginationRegion === 'tugas-materi-guru') initTugasMateri();
+                });
 
             })();
         </script>

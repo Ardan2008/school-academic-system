@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Guru;
 
+use App\Models\JadwalPelajaran;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class PenyesuaianJadwalRequest extends FormRequest
 {
@@ -24,19 +26,20 @@ class PenyesuaianJadwalRequest extends FormRequest
             'intent' => [
                 'required',
                 'string',
-                'in:cek-bentrok,sesuaikan-massal,batalkan-penyesuaian,detail-bentrok,pratinjau-bentrok,pindahkan-bentrok',
+                'in:cek-bentrok,ruangan-tersedia,sesuaikan-massal,batalkan-penyesuaian,detail-bentrok,pratinjau-bentrok,pindahkan-bentrok,publikasikan,publikasikan-semua',
             ],
             'perubahan' => ['required_if:intent,sesuaikan-massal', 'array', 'min:1', 'max:100'],
             'perubahan.*.id' => ['required_with:perubahan', 'integer', 'min:1'],
             'perubahan.*.sesi_id' => ['required_with:perubahan', 'integer', 'min:1'],
             'batch' => ['required_if:intent,batalkan-penyesuaian', 'string', 'max:100'],
             'jadwal_id' => [
-                'required_if:intent,detail-bentrok,pratinjau-bentrok,pindahkan-bentrok',
+                'required_if:intent,detail-bentrok,pratinjau-bentrok,pindahkan-bentrok,publikasikan',
                 'integer',
                 'min:1',
             ],
-            'hari' => ['required_if:intent,pratinjau-bentrok,pindahkan-bentrok', 'string', 'max:20'],
-            'sesi_id' => ['required_if:intent,pratinjau-bentrok,pindahkan-bentrok', 'integer', 'min:1'],
+            'rombel' => ['sometimes', 'string', 'max:120'],
+            'hari' => ['required_if:intent,pratinjau-bentrok,pindahkan-bentrok', 'string', Rule::in(JadwalPelajaran::HARI)],
+            'sesi_id' => ['required_if:intent,pratinjau-bentrok,pindahkan-bentrok', 'integer', 'min:1', 'exists:sesi_jam_belajar,id'],
         ];
     }
 

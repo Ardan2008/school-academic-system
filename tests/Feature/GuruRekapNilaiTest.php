@@ -325,6 +325,26 @@ class GuruRekapNilaiTest extends TestCase
         $this->assertStringNotContainsString('Siswa Sebelas', $region);
     }
 
+    public function test_filter_kelas_dan_jurusan_membedakan_kelas_yang_namanya_sama(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika');
+        $nilai = self::JURUSAN.'||12-1';
+
+        $this->nilai($this->siswa('12-1', 'Siswa RPL', self::JURUSAN), $mapel, 90);
+        $this->nilai($this->siswa('12-1', 'Siswa TKJ', self::JURUSAN_LAIN), $mapel, 70);
+
+        $response = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.rekap-nilai.index', ['kelas' => $nilai]));
+
+        $region = $this->region($response, 'siswa');
+        $this->assertStringContainsString('Siswa RPL', $region);
+        $this->assertStringNotContainsString('Siswa TKJ', $region);
+
+        $response->assertSee('<option value="'.self::JURUSAN.'||12-1"', false)
+            ->assertSee('<option value="'.self::JURUSAN_LAIN.'||12-1"', false);
+    }
+
     public function test_guru_can_export_rekap_siswa(): void
     {
         $guru = $this->guru('Matematika');
@@ -410,5 +430,167 @@ class GuruRekapNilaiTest extends TestCase
     {
         $this->get(route('dashboard.guru.rekap-nilai.index'))
             ->assertRedirect(route('login'));
+    }
+
+    public function test_statistik_rekap_akurat_setelah_nilai_diperbarui_dan_tidak_duplikat(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika', 'MTK');
+        $s1 = $this->siswa('12-1', 'Ani Lestari');
+        $s2 = $this->siswa('12-1', 'Budi Santoso');
+        $s3 = $this->siswa('12-1', 'Citra Dewi'); // belum dinilai -> tidak dihitung 0
+        $periode = Periode::periodeSekarang();
+
+        $this->actingAs($guru, 'guru')
+            ->postJson(route('dashboard.guru.input-nilai.store'), [
+                'mata_pelajaran_id' => $mapel->id,
+                'tahun_ajaran' => $periode['tahun_ajaran'],
+                'semester' => $periode['semester'],
+                'kelas' => '12-1',
+                'jurusan' => self::JURUSAN,
+                'nilai' => [
+                    ['user_id' => $s1->id, 'nilai' => '77,7', 'kkm' => '75'],
+                    ['user_id' => $s2->id, 'nilai' => '60', 'kkm' => '75'],
+                    ['user_id' => $s3->id, 'nilai' => null, 'kkm' => '75'],
+                ],
+            ])
+            ->assertOk();
+
+        $response = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.rekap-nilai.index'));
+
+        $response->assertOk()
+            // Nilai Tercatat = 2 (nilai kosong s3 tidak dihitung 0)
+            ->assertSee('data-count="2"', false)
+            // Rata-Rata = (77.7 + 60) / 2 = 68.85 -> 68.9
+            ->assertSee('data-count="68.9"', false)
+            // Tuntas = 1, Belum Tuntas = 1
+            ->assertSee('data-count="1"', false);
+
+        $siswaRegion = $this->region($response, 'siswa');
+        $this->assertStringContainsString('Ani Lestari', $siswaRegion);
+        $this->assertStringContainsString('Budi Santoso', $siswaRegion);
+        $this->assertStringNotContainsString('Citra Dewi', $siswaRegion);
+    }
+
+    public function test_filter_tahun_ajaran_semester_kelas_dan_pencarian_konsisten_dengan_export(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika', 'MTK');
+        $s1 = $this->siswa('12-1', 'Ani Lestari', self::JURUSAN);
+        $s2 = $this->siswa('11-1', 'Budi Santoso', self::JURUSAN_LAIN);
+
+        Nilai::factory()->siswa($s1)->mataPelajaran($mapel)
+            ->periode('2025/2026', Periode::SEMESTER_GANJIL)
+            ->nilai(88)->kkm(75)->create();
+
+        Nilai::factory()->siswa($s2)->mataPelajaran($mapel)
+            ->periode('2025/2026', Periode::SEMESTER_GENAP)
+            ->nilai(70)->kkm(75)->create();
+
+        $query = [
+            'tahun_ajaran' => '2025/2026',
+            'semester' => Periode::SEMESTER_GANJIL,
+            'kelas' => '12-1',
+            'cari' => 'Ani',
+        ];
+
+        $response = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.rekap-nilai.index', $query));
+
+        $response->assertOk()
+            ->assertSee('data-count="88"', false);
+
+        $siswaRegion = $this->region($response, 'siswa');
+        $this->assertStringContainsString('Ani Lestari', $siswaRegion);
+        $this->assertStringNotContainsString('Budi Santoso', $siswaRegion);
+
+        $export = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.rekap-nilai.export-siswa', $query));
+
+        $export->assertOk()->assertHeader('X-Total-Baris', '1');
+        $baris = $this->bacaBukuKerja($export);
+        $subjudul = (string) ($baris[1][0] ?? '');
+        $this->assertStringContainsString('2025/2026', $subjudul);
+        $this->assertStringContainsString('Ganjil', $subjudul);
+        $this->assertStringContainsString('12-1', $subjudul);
+        $this->assertStringContainsString('Ani Lestari', $this->gabungBukuKerja($baris));
+        $this->assertStringNotContainsString('Budi Santoso', $this->gabungBukuKerja($baris));
+    }
+
+    public function test_grafik_kosong_menampilkan_empty_state_dan_guru_tidak_akses_kelas_luar_hak_akses(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika', 'MTK');
+        $kelas12 = \App\Models\KelasRombel::create(['jurusan' => self::JURUSAN, 'kelas' => '12-1']);
+        \App\Models\KelasRombel::create(['jurusan' => self::JURUSAN_LAIN, 'kelas' => '11-1']);
+        $guru->forceFill(['penugasan_diatur' => true])->save();
+        \App\Models\PenugasanMengajar::create([
+            'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'kelas_id' => $kelas12->id,
+        ]);
+
+        $this->nilai($this->siswa('11-1', 'Siswa Luar Hak Akses', self::JURUSAN_LAIN), $mapel, 95);
+
+        $response = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.rekap-nilai.index', ['kelas' => '11-1']));
+
+        $response->assertOk()
+            ->assertSee('Perkembangan Rata-Rata Nilai')
+            ->assertSee('Belum ada nilai pada periode atau filter ini.')
+            ->assertDontSee('Siswa Luar Hak Akses');
+
+        $export = $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.rekap-nilai.export-siswa', ['kelas' => '11-1']));
+        $export->assertOk()->assertHeader('X-Total-Baris', '0');
+    }
+
+    public function test_daftar_kelas_konsisten_antara_input_nilai_dan_rekap_nilai(): void
+    {
+        $guru = $this->guru('Matematika');
+        $mapel = $this->mapel('Matematika', 'MTK');
+        $kelas12 = \App\Models\KelasRombel::create(['jurusan' => self::JURUSAN, 'kelas' => '12-1']);
+        $kelas11 = \App\Models\KelasRombel::create(['jurusan' => self::JURUSAN_LAIN, 'kelas' => '11-1']);
+        $this->siswa('12-1', 'Ani', self::JURUSAN);
+        $this->siswa('11-1', 'Budi', self::JURUSAN_LAIN);
+
+        $guru->forceFill(['penugasan_diatur' => true])->save();
+        \App\Models\PenugasanMengajar::create([
+            'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'kelas_id' => $kelas12->id,
+        ]);
+        \App\Models\PenugasanMengajar::create([
+            'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'kelas_id' => $kelas11->id,
+        ]);
+
+        $inputRes = $this->actingAs($guru, 'guru')->get(route('dashboard.guru.input-nilai.index'));
+        $inputRes->assertOk();
+        preg_match('/^\s*const data = (.+);$/m', $inputRes->getContent(), $match);
+        $inputPayload = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
+        $inputKelas = collect($inputPayload['kelas_semua'])
+            ->map(fn ($k) => $k['jurusan'].'|'.$k['kelas'])
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $rekapRes = $this->actingAs($guru, 'guru')->get(route('dashboard.guru.rekap-nilai.index'));
+        $rekapRes->assertOk()
+            ->assertSee('mode="filter"', false)
+            ->assertSee('Semua Kelas');
+
+        $statistik = app(\App\Services\StatistikNilai::class);
+        $rekapKelas = $statistik->kelasDiampu($guru)
+            ->map(fn ($k) => $k['jurusan'].'|'.$k['kelas'])
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame($inputKelas, $rekapKelas);
     }
 }

@@ -29,7 +29,7 @@
         {{-- Panel aksi: buat backup baru --}}
         <div data-reveal style="--d: .28s" class="mt-5 rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60 sm:mt-6">
             <div class="rounded-t-2xl bg-slate-50 p-4 sm:p-5">
-                <div class="flex flex-wrap items-start justify-between gap-4">
+                <div class="flex flex-col gap-4">
                     <div class="min-w-0">
                         <h2 class="text-base font-bold text-slate-900">Buat Backup Baru</h2>
                         <p class="mt-1 text-xs leading-relaxed text-slate-500">
@@ -38,16 +38,18 @@
                         </p>
                     </div>
 
-                    <button type="button" id="backup-create" data-state="idle"
-                        class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary-60 px-4 text-xs font-medium text-white transition hover:bg-primary-70 active:scale-[.98] disabled:opacity-60 sm:h-9 sm:text-sm">
-                        <x-lucide-database-backup data-create-ikon="idle" class="h-4 w-4" />
-                        <svg data-create-ikon="muat" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
-                            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                        </svg>
-                        <x-lucide-check data-create-ikon="sukses" class="h-4 w-4" />
-                        <span data-create-label>Buat Backup Sekarang</span>
-                    </button>
+                    <x-ui.page-header-divider class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="backup-create" data-state="idle"
+                            class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary-60 px-4 text-xs font-medium text-white transition hover:bg-primary-70 active:scale-[.98] disabled:opacity-60 sm:h-9 sm:text-sm">
+                            <x-lucide-database-backup data-create-ikon="idle" class="h-4 w-4" />
+                            <svg data-create-ikon="muat" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                            </svg>
+                            <x-lucide-check data-create-ikon="sukses" class="h-4 w-4" />
+                            <span data-create-label>Buat Backup Sekarang</span>
+                        </button>
+                    </x-ui.page-header-divider>
                 </div>
 
                 {{-- Catatan opsional --}}
@@ -677,15 +679,34 @@
                     if (moveFocus) confirmBtns[index].focus();
                 };
 
+                const isDangerConfirm = (title, text) => /hapus|keluar|reset|hapus permanen|batalkan/i.test(`${title} ${text}`);
+                const applyConfirmVariant = (danger) => {
+                    confirm.dataset.variant = danger ? 'danger' : 'safe';
+                    const iconWrap = confirm.querySelector('[data-confirm-icon-wrap], .mx-auto.mb-4');
+                    if (iconWrap) {
+                        iconWrap.classList.toggle('bg-red-50', danger);
+                        iconWrap.classList.toggle('text-red-600', danger);
+                        iconWrap.classList.toggle('bg-blue-50', !danger);
+                        iconWrap.classList.toggle('text-primary-60', !danger);
+                        iconWrap.classList.toggle('text-blue-600', !danger);
+                    }
+                    confirmYes.classList.toggle('bg-red-600', danger);
+                    confirmYes.classList.toggle('hover:bg-red-700', danger);
+                    confirmYes.classList.toggle('focus-visible:outline-red-700', danger);
+                    confirmYes.classList.toggle('bg-primary-60', !danger);
+                    confirmYes.classList.toggle('hover:bg-primary-70', !danger);
+                    confirmYes.classList.toggle('focus-visible:outline-primary-70', !danger);
+                };
                 const openConfirm = ({ title, text }) => {
                     confirmTitle.textContent = title;
                     confirmText.textContent = text;
                     confirmReturnFocus = document.activeElement;
-
+                    const danger = isDangerConfirm(title, text);
+                    applyConfirmVariant(danger);
                     confirm.removeAttribute('inert');
                     confirm.setAttribute('aria-hidden', 'false');
                     requestAnimationFrame(() => { confirm.dataset.open = 'true'; });
-                    setTimeout(() => setConfirmNavIndex(1), 30);
+                    setTimeout(() => setConfirmNavIndex(danger ? 0 : 1), 30);
                 };
 
                 const closeConfirm = () => {

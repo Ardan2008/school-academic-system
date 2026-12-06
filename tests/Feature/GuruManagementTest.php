@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Models\KelasRombel;
+use App\Models\MataPelajaran;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\InteractsWithSpreadsheet;
 use Tests\TestCase;
@@ -110,6 +112,61 @@ class GuruManagementTest extends TestCase
         ]);
     }
 
+    public function test_tambah_guru_menyimpan_mapel_id_dan_penugasan_kelas_yang_dipilih(): void
+    {
+        $mapel = MataPelajaran::query()->create(['nama' => 'Matematika', 'kode' => 'MTK']);
+        $kelas = KelasRombel::query()->create(['jurusan' => 'RPL', 'kelas' => '10-1']);
+
+        $response = $this->actingAs($this->admin())
+            ->postJson(route('dashboard.admin.data-guru.store'), [
+                'nis' => '2010',
+                'nama' => 'Annisa Uji, S.Pd.',
+                'email' => 'annisa.uji@example.com',
+                'mapel_ids' => [$mapel->id],
+                'base_assignments' => [],
+                'assignments' => [[
+                    'mata_pelajaran_id' => $mapel->id,
+                    'kelas_ids' => [$kelas->id],
+                ]],
+                'status' => 'Aktif',
+                'password' => '',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.guru.mapel', 'Matematika')
+            ->assertJsonPath('data.guru.mapel_ids', [$mapel->id])
+            ->assertJsonPath('data.guru.kelas_ids', [$kelas->id]);
+
+        $guruId = $response->json('data.guru.id');
+        $this->assertDatabaseHas('users', [
+            'id' => $guruId,
+            'mata_pelajaran' => 'Matematika',
+            'penugasan_diatur' => true,
+        ]);
+        $this->assertDatabaseHas('penugasan_mengajar', [
+            'guru_id' => $guruId,
+            'mata_pelajaran_id' => $mapel->id,
+            'kelas_id' => $kelas->id,
+        ]);
+
+        $this->actingAs($this->admin())
+            ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guruId]))
+            ->assertOk()
+            ->assertJsonPath('data.guru.mapel', 'Matematika')
+            ->assertJsonPath('data.guru.mapel_ids', [$mapel->id])
+            ->assertJsonPath('data.penugasan.0.kelas_ids', [$kelas->id]);
+
+        $this->actingAs($this->admin())
+            ->get(route('dashboard.admin.data-guru.index'))
+            ->assertOk()
+            ->assertViewHas('guruData', function (array $data) use ($guruId, $kelas): bool {
+                $guru = collect($data['guru'])->firstWhere('id', $guruId);
+
+                return $guru !== null
+                    && $guru['mapel'] === 'Matematika'
+                    && collect($guru['kelas_diampu'])->contains('id', $kelas->id);
+            });
+    }
+
     public function test_password_otomatis_berbeda_antar_guru(): void
     {
         $admin = $this->admin();
@@ -178,7 +235,7 @@ class GuruManagementTest extends TestCase
             ->assertOk()
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('data.guru.nama', 'Dewi Lestari, S.Pd.')
-            ->assertJsonPath('data.guru.mapel', 'Kimia')
+            ->assertJsonPath('data.guru.mapel', null)
             ->assertJsonPath('data.guru.status', 'Cuti')
             ->assertJsonPath('data.password', null);
 
@@ -186,6 +243,7 @@ class GuruManagementTest extends TestCase
             'id' => $guru->id,
             'name' => 'Dewi Lestari, S.Pd.',
             'status' => 'Cuti',
+            'mata_pelajaran' => 'Kimia',
             'must_change_password' => true,
         ]);
 

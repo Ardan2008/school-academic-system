@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Guru;
 
 use App\Http\Controllers\Concerns\MelayaniFileMateri;
+use App\Http\Controllers\Concerns\MelayaniLampiranPengumpulan;
 use App\Http\Controllers\Controller;
+use App\Models\LampiranPengumpulanTugas;
 use App\Models\MataPelajaran;
 use App\Models\Materi;
 use App\Models\PengumpulanTugas;
@@ -13,6 +15,7 @@ use App\Services\GuruAkademik;
 use App\Support\FileMateri;
 use App\Support\Kelas;
 use App\Support\PerbandinganData;
+use App\Support\Waktu;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,6 +37,7 @@ use Throwable;
 class TugasMateriController extends Controller
 {
     use MelayaniFileMateri;
+    use MelayaniLampiranPengumpulan;
 
     public function __construct(private readonly GuruAkademik $akademik) {}
 
@@ -108,14 +112,20 @@ class TugasMateriController extends Controller
             ->groupBy('mata_pelajaran_id')
             ->map(fn (Collection $rows) => $rows->map(fn (array $item) => [
                 'value' => $this->nilaiRombel($item['kelas'], $item['jurusan']),
-                'label' => $this->labelRombel($item['kelas'], $item['jurusan']),
+                'label' => 'Kelas '.$item['kelas'],
+                'detail' => $item['jurusan'],
+                'tingkat' => (string) Kelas::tingkat($item['kelas']),
+                'attributes' => ['data-mapel' => $item['mata_pelajaran_id']],
             ])->values()->all())
             ->all();
 
         $rombelOptions = $pasangan
             ->map(fn (array $item) => [
                 'value' => $this->nilaiRombel($item['kelas'], $item['jurusan']),
-                'label' => $this->labelRombel($item['kelas'], $item['jurusan']),
+                'label' => 'Kelas '.$item['kelas'],
+                'detail' => $item['jurusan'],
+                'tingkat' => (string) Kelas::tingkat($item['kelas']),
+                'attributes' => ['data-mapel' => $item['mata_pelajaran_id']],
             ])
             ->unique('value')
             ->values();
@@ -359,6 +369,62 @@ class TugasMateriController extends Controller
         ]);
     }
 
+    public function detailPengumpulan(Request $request, PengumpulanTugas $pengumpulan): JsonResponse
+    {
+        $guru = $this->guru($request);
+        $pengumpulan->load(['tugas', 'user', 'lampiran']);
+
+        if (! $pengumpulan->tugas instanceof Tugas || ! $pengumpulan->user instanceof User) {
+            abort(404);
+        }
+
+        $this->pastikanMilikGuru($pengumpulan->tugas, $guru);
+
+        return response()->json([
+            'pengumpulan' => [
+                'siswa' => [
+                    'nama' => $pengumpulan->user->name,
+                    'nis' => $pengumpulan->user->nis ?: '—',
+                    'kelas' => 'Kelas '.$pengumpulan->user->kelas.(filled($pengumpulan->user->jurusan) ? ' - '.$pengumpulan->user->jurusan : ''),
+                ],
+                'dikumpulkan_at' => $pengumpulan->dikumpulkan_at !== null
+                    ? \App\Support\Waktu::tanggalJam($pengumpulan->dikumpulkan_at)
+                    : '—',
+                'jawaban' => $pengumpulan->jawaban,
+                'lampiran' => $pengumpulan->lampiran->map(fn (LampiranPengumpulanTugas $lampiran) => [
+                    'nama' => $lampiran->nama_file,
+                    'format' => strtoupper($lampiran->ekstensi),
+                    'ukuran' => $lampiran->ukuran,
+                    'bisa_dipratinjau' => $lampiran->bisa_dipratinjau,
+                    'preview_url' => route('dashboard.guru.tugas-materi.pengumpulan.lampiran.preview', [$pengumpulan, $lampiran]),
+                    'download_url' => route('dashboard.guru.tugas-materi.pengumpulan.lampiran.unduh', [$pengumpulan, $lampiran]),
+                ])->values(),
+            ],
+        ]);
+    }
+
+    public function previewLampiranPengumpulan(Request $request, PengumpulanTugas $pengumpulan, LampiranPengumpulanTugas $lampiran)
+    {
+        $guru = $this->guru($request);
+        $pengumpulan->loadMissing('tugas');
+        abort_unless($pengumpulan->tugas instanceof Tugas, 404);
+        $this->pastikanMilikGuru($pengumpulan->tugas, $guru);
+        abort_unless((int) $lampiran->pengumpulan_tugas_id === (int) $pengumpulan->id, 404);
+
+        return $this->responseLampiranPengumpulan($lampiran, false);
+    }
+
+    public function unduhLampiranPengumpulan(Request $request, PengumpulanTugas $pengumpulan, LampiranPengumpulanTugas $lampiran)
+    {
+        $guru = $this->guru($request);
+        $pengumpulan->loadMissing('tugas');
+        abort_unless($pengumpulan->tugas instanceof Tugas, 404);
+        $this->pastikanMilikGuru($pengumpulan->tugas, $guru);
+        abort_unless((int) $lampiran->pengumpulan_tugas_id === (int) $pengumpulan->id, 404);
+
+        return $this->responseLampiranPengumpulan($lampiran, true);
+    }
+
     public function updatePengumpulan(Request $request, PengumpulanTugas $pengumpulan): RedirectResponse
     {
         $guru = $this->guru($request);
@@ -583,6 +649,9 @@ class TugasMateriController extends Controller
         ?array $rombel,
         ?string $status
     ) {
+        // deadline disimpan sebagai DATETIME lokal WIB tanpa zona.
+        $deadlineNow = now(Waktu::ZONA)->format('Y-m-d H:i:s');
+
         return Tugas::query()
             ->with(['mataPelajaran', 'pengumpulan'])
             ->withCount([
@@ -602,9 +671,9 @@ class TugasMateriController extends Controller
                 $query->where('kelas', $rombel['kelas'])
                     ->when($rombel['jurusan'] !== '', fn ($sub) => $sub->where('jurusan', $rombel['jurusan']));
             })
-            ->when($status === 'lewat', fn ($query) => $query->whereNotNull('deadline')->where('deadline', '<', now()))
-            ->when($status === 'aktif', fn ($query) => $query->where(function ($sub) {
-                $sub->whereNull('deadline')->orWhere('deadline', '>=', now());
+            ->when($status === 'lewat', fn ($query) => $query->whereNotNull('deadline')->where('deadline', '<', $deadlineNow))
+            ->when($status === 'aktif', fn ($query) => $query->where(function ($sub) use ($deadlineNow) {
+                $sub->whereNull('deadline')->orWhere('deadline', '>=', $deadlineNow);
             }))
             ->orderByDesc('created_at')
             ->orderByDesc('id');
@@ -646,6 +715,8 @@ class TugasMateriController extends Controller
             'jurusan' => ['nullable', 'string', 'max:120'],
             'judul' => ['required', 'string', 'max:255'],
             'deskripsi' => ['nullable', 'string', 'max:5000'],
+            'deadline_date' => ['nullable', 'required_with:deadline_time', 'date_format:Y-m-d'],
+            'deadline_time' => ['nullable', 'required_with:deadline_date', 'date_format:H:i'],
             'deadline' => ['nullable', 'date'],
             'file' => [
                 'nullable',
@@ -662,6 +733,10 @@ class TugasMateriController extends Controller
             'kelas.required_without' => 'Kelas wajib dipilih.',
             'judul.required' => 'Judul tugas wajib diisi.',
             'judul.max' => 'Judul tugas terlalu panjang.',
+            'deadline_date.required_with' => 'Tanggal tenggat wajib diisi jika waktu diisi.',
+            'deadline_date.date_format' => 'Tanggal tenggat tidak valid.',
+            'deadline_time.required_with' => 'Waktu tenggat wajib diisi jika tanggal diisi.',
+            'deadline_time.date_format' => 'Waktu tenggat harus menggunakan format 24 jam HH:MM.',
             'deadline.date' => 'Tenggat tugas tidak valid.',
         ], [
             'file.file' => 'Lampiran tugas tidak dapat diproses. Silakan pilih file lain.',
@@ -680,6 +755,16 @@ class TugasMateriController extends Controller
 
         $rombel = $this->rombelDariInput($data);
 
+        $deadline = null;
+        if (filled($data['deadline_date'] ?? null) && filled($data['deadline_time'] ?? null)) {
+            // Simpan jam lokal persis seperti yang dipilih. Kolom datetime aplikasi
+            // menyimpan waktu tanpa zona, jadi jangan mengonversinya lewat UTC.
+            $deadline = $data['deadline_date'].' '.$data['deadline_time'].':00';
+        } elseif (filled($data['deadline'] ?? null)) {
+            // Kompatibilitas untuk klien lama yang masih mengirim field gabungan.
+            $deadline = $data['deadline'];
+        }
+
         $this->pastikanCakupan(
             $guru,
             (int) $data['mata_pelajaran_id'],
@@ -693,7 +778,7 @@ class TugasMateriController extends Controller
             'jurusan' => $rombel['jurusan'],
             'judul' => trim($data['judul']),
             'deskripsi' => filled($data['deskripsi'] ?? null) ? trim($data['deskripsi']) : null,
-            'deadline' => filled($data['deadline'] ?? null) ? $data['deadline'] : null,
+            'deadline' => $deadline,
         ];
     }
 
@@ -897,12 +982,23 @@ class TugasMateriController extends Controller
 
         [$kelas, $jurusan] = array_pad(explode('|', $rombel, 2), 2, '');
         $kelas = Kelas::normalize($kelas);
+        $jurusan = trim($jurusan);
 
         if (! Kelas::isValid($kelas)) {
             return null;
         }
 
-        return ['kelas' => $kelas, 'jurusan' => trim($jurusan)];
+        $guru = $request->user();
+        if ($guru instanceof User && $guru->role === 'guru') {
+            $diizinkan = $this->akademik->pasanganMapelRombel($guru)->contains(
+                fn (array $item) => $item['kelas'] === $kelas && ($jurusan === '' || $item['jurusan'] === $jurusan)
+            );
+            if (! $diizinkan) {
+                return null;
+            }
+        }
+
+        return ['kelas' => $kelas, 'jurusan' => $jurusan];
     }
 
     protected function statusFilter(Request $request): ?string

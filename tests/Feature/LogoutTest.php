@@ -70,13 +70,23 @@ class LogoutTest extends TestCase
         };
     }
 
+    protected function loginRoute(string $role): string
+    {
+        return $role === 'admin' ? route('admin.login.store') : route('login.store');
+    }
+
+    protected function logoutRedirectRoute(string $role): string
+    {
+        return $role === 'admin' ? route('admin.login') : route('login');
+    }
+
     #[DataProvider('roleProvider')]
     public function test_logout_menghapus_sesi_dan_mengarahkan_ke_login_untuk_setiap_role(string $role): void
     {
         $user = $this->makeUser($role);
         $dashboard = $this->dashboardRoute($role);
 
-        $this->post(route('login.store'), $this->credentials($role, $user))
+        $this->post($this->loginRoute($role), $this->credentials($role, $user))
             ->assertRedirect($dashboard);
 
         $this->assertNotNull(session("jwt_token_{$role}"));
@@ -90,7 +100,10 @@ class LogoutTest extends TestCase
             ->assertSee('name="role" value="'.$role.'"', false)
             ->assertSee('id="logout-form-sidebar"', false)
             ->assertSee("noBtn.addEventListener('click', closeModal)", false)
-            ->assertSee('activeLogoutForm.submit()', false)
+            ->assertSee('fetch(activeLogoutForm.action', false)
+            ->assertSee('window.saskansaToast.selesai(toastId)', false)
+            ->assertSee('window.location.href = data.redirect', false)
+            ->assertDontSee('activeLogoutForm.submit()', false)
             ->assertSee('event.persisted', false);
 
         $cacheControl = (string) $dashboardResponse->headers->get('Cache-Control');
@@ -99,7 +112,7 @@ class LogoutTest extends TestCase
         $this->assertStringContainsString('must-revalidate', $cacheControl);
 
         $this->post(route('logout'), ['role' => $role])
-            ->assertRedirect(route('login'))
+            ->assertRedirect($this->logoutRedirectRoute($role))
             ->assertSessionHas('logged_out', true);
 
         $this->assertGuest();
@@ -120,11 +133,11 @@ class LogoutTest extends TestCase
     {
         $user = $this->makeUser($role);
 
-        $this->post(route('login.store'), $this->credentials($role, $user))
+        $this->post($this->loginRoute($role), $this->credentials($role, $user))
             ->assertRedirect($this->dashboardRoute($role));
 
         $this->post(route('logout'), ['role' => $role])
-            ->assertRedirect(route('login'));
+            ->assertRedirect($this->logoutRedirectRoute($role));
 
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $user->id,
@@ -138,11 +151,11 @@ class LogoutTest extends TestCase
     {
         $user = $this->makeUser('admin');
 
-        $this->post(route('login.store'), $this->credentials('admin', $user))
+        $this->post(route('admin.login.store'), $this->credentials('admin', $user))
             ->assertRedirect(route('dashboard.admin.index'));
 
         $this->post(route('logout'))
-            ->assertRedirect(route('login'));
+            ->assertRedirect(route('admin.login'));
 
         $this->assertGuest();
         $this->get(route('dashboard.admin.index'))->assertRedirect(route('login'));
@@ -162,7 +175,7 @@ class LogoutTest extends TestCase
             'must_change_password' => false,
         ]);
 
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => $admin->email,
             'password' => 'Password123',
@@ -175,7 +188,7 @@ class LogoutTest extends TestCase
         ])->assertRedirect(route('dashboard.guru.index'));
 
         $this->post(route('logout'), ['role' => 'admin'])
-            ->assertRedirect(route('login'));
+            ->assertRedirect(route('admin.login'));
 
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $admin->id,
@@ -187,6 +200,25 @@ class LogoutTest extends TestCase
             'user_id' => $guru->id,
             'description' => 'Keluar dari sistem.',
         ]);
+    }
+
+    #[DataProvider('roleProvider')]
+    public function test_logout_json_mengembalikan_tujuan_redirect_per_role(string $role): void
+    {
+        $user = $this->makeUser($role);
+
+        $this->post($this->loginRoute($role), $this->credentials($role, $user))
+            ->assertRedirect($this->dashboardRoute($role));
+
+        $this->postJson(route('logout'), ['role' => $role])
+            ->assertOk()
+            ->assertJsonPath('logged_out', true)
+            ->assertJsonPath('logged_out_role', $role)
+            ->assertJsonPath('message', 'Berhasil keluar dari akun.')
+            ->assertJsonPath('redirect', $this->logoutRedirectRoute($role));
+
+        $this->assertGuest();
+        $this->assertGuest($role);
     }
 
     public function test_halaman_login_membersihkan_token_lokal_setelah_logout(): void

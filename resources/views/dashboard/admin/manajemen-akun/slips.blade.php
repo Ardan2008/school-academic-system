@@ -4,12 +4,18 @@
 @section('subtitle', 'Dashboard Admin')
 
 @section('content')
-    <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="mb-6 sm:mb-7">
+        <a href="{{ route('dashboard.admin.manajemen-akun.index') }}" data-loading-back data-loading-text="Kembali..."
+           class="no-print mb-4 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-primary-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60">
+            <x-lucide-arrow-left class="h-4 w-4" />
+            Kembali
+        </a>
+
         <div class="min-w-0">
             <h2 class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Slip Password Akun</h2>
-            <p class="mt-1 text-sm text-slate-500">Cara cepat membagikan kredensial login awal kepada guru dan siswa.</p>
+            <p class="mt-1.5 text-sm text-slate-500">Cara cepat membagikan kredensial login awal kepada guru dan siswa.</p>
         </div>
-        <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <x-ui.page-header-divider class="no-print mt-4 flex shrink-0 flex-wrap items-center gap-2 sm:mt-5">
             <button type="button" id="slip-export" data-state="idle"
                data-export-url="{{ route('dashboard.admin.manajemen-akun.slips.export', request()->only(['role', 'jurusan', 'tingkat', 'kelas', 'search'])) }}"
                aria-live="polite"
@@ -29,44 +35,53 @@
                 <x-lucide-printer class="h-4 w-4" />
                 Cetak Slip
             </button>
-        </div>
+        </x-ui.page-header-divider>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        @forelse ($items as $item)
-            @php
-                $user = $item['user'];
-            @endphp
+    <div data-pagination-region="slip-password" data-pagination-total="{{ $paginator->total() }}" data-pagination-per-page="{{ $paginator->perPage() }}" class="min-w-0">
+    <div class="no-print mb-4 flex flex-wrap items-end gap-x-5 gap-y-3 sm:mb-5">
+        <div class="flex min-w-0 flex-col gap-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Jenis Akun</span>
+            <nav class="inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1" aria-label="Filter jenis akun slip password">
+                @foreach (['all' => 'Semua', 'guru' => 'Guru', 'siswa' => 'Siswa'] as $jenis => $label)
+                    @php($aktif = ($jenis === 'all' && ! $roleAktif) || $roleAktif === $jenis)
+                    <a href="{{ route('dashboard.admin.manajemen-akun.slips', $jenis === 'all' ? [] : ['role' => $jenis]) }}"
+                       data-pagination-filter
+                       data-pagination-filter-total="{{ $jumlahJenisAkun[$jenis] }}"
+                       @if ($aktif) aria-current="page" @endif
+                       @class([
+                           'inline-flex min-w-14 items-center justify-center rounded-lg px-4 py-2 text-sm transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
+                           'bg-primary-60 font-semibold text-white shadow-sm shadow-primary-60/20' => $aktif,
+                           'font-medium text-slate-600 hover:bg-primary-10 hover:text-primary-60' => ! $aktif,
+                       ])>{{ $label }}</a>
+                @endforeach
+            </nav>
+        </div>
 
-            <div class="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm print:break-inside-avoid">
-                <div class="flex items-center gap-3">
-                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-10 text-primary-70">
-                        <x-lucide-key-round class="h-5 w-5" />
-                    </span>
-                    <div class="min-w-0">
-                        <p class="truncate text-sm font-semibold text-slate-900" title="{{ $user->name }}">{{ $user->name }}</p>
-                        <p class="truncate text-xs capitalize text-slate-500" title="{{ $user->role }}">{{ $user->role }}</p>
-                    </div>
-                    @if ($user->kelas)
-                        <span class="ml-auto shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                            {{ $user->kelas }}
-                        </span>
-                    @endif
-                </div>
-
-                <div class="mt-5 space-y-2.5 border-t border-dashed border-slate-200 pt-4">
-                    <div>
-                        <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Email</p>
-                        <p class="mt-0.5 text-sm font-medium text-slate-800">{{ $user->email }}</p>
-                    </div>
-                    <div>
-                        <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Password Awal</p>
-                        <p class="mt-0.5 font-mono text-sm font-medium text-slate-800">
-                            {{ $item['initial_password'] ?: '— sudah diubah —' }}
-                        </p>
-                    </div>
-                </div>
+        @if ($roleAktif === 'siswa')
+            <div class="flex min-w-0 flex-col gap-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tingkat Kelas</span>
+                <nav class="inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1" aria-label="Filter tingkat kelas slip password">
+                    @foreach (['all' => 'Semua', '10' => '10', '11' => '11', '12' => '12'] as $tingkat => $label)
+                        @php($aktif = ($tingkat === 'all' && ! $tingkatAktif) || ($tingkat !== 'all' && (string) $tingkatAktif === (string) $tingkat))
+                        <a href="{{ route('dashboard.admin.manajemen-akun.slips', array_filter(['role' => 'siswa', 'tingkat' => $tingkat === 'all' ? null : $tingkat])) }}"
+                           data-pagination-filter
+                           data-pagination-filter-total="{{ $jumlahTingkat[$tingkat] }}"
+                           @if ($aktif) aria-current="page" @endif
+                           @class([
+                               'inline-flex min-w-14 items-center justify-center rounded-lg px-4 py-2 text-sm transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
+                               'bg-primary-60 font-semibold text-white shadow-sm shadow-primary-60/20' => $aktif,
+                               'font-medium text-slate-600 hover:bg-primary-10 hover:text-primary-60' => ! $aktif,
+                           ])>{{ $label }}</a>
+                    @endforeach
+                </nav>
             </div>
+        @endif
+    </div>
+
+    <div data-card-body data-pagination-skeleton-cards class="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        @forelse ($items as $item)
+            @include('dashboard.admin.manajemen-akun.partials.slip-card', ['item' => $item])
         @empty
             <div class="sm:col-span-2 xl:col-span-3">
                 <div class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center">
@@ -80,10 +95,36 @@
             </div>
         @endforelse
     </div>
+    <div data-pagination-controls class="no-print mt-4 rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm sm:mt-5">
+        <x-ui.server-pagination :paginator="$paginator" label="akun" />
+    </div>
+    <div data-print-cards class="hidden grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        @foreach ($printItems as $item)
+            @include('dashboard.admin.manajemen-akun.partials.slip-card', ['item' => $item])
+        @endforeach
+    </div>
+    </div>
 @endsection
 
 @push('scripts')
 <style>
+    .saskansa-pagination-skeleton .slip-card-icon {
+        border-color: rgb(219 234 254 / .75);
+        background: linear-gradient(100deg, #f1f5f9 25%, #e2e8f0 42%, #eff6ff 58%, #f1f5f9 75%);
+        background-size: 220% 100%;
+        animation: slip-shimmer 1.15s ease-in-out infinite;
+    }
+
+    .saskansa-pagination-skeleton .slip-card-icon svg { opacity: 0; }
+
+    @keyframes slip-shimmer {
+        to { background-position-x: -220%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .saskansa-pagination-skeleton .slip-card-icon { animation: none; }
+    }
+
     /* ===== Tombol export: tiga keadaan (diam, mengunduh, berhasil) =====
        Gaya semuanya dipandu atribut data-state, jadi JS cukup mengubah satu atribut. */
 
@@ -160,6 +201,9 @@
         header, aside, #sidebar-backdrop, .no-print { display: none !important; }
         body { background: white; }
         .lg\:pl-64 { padding-left: 0 !important; }
+        [data-pagination-region] { display: block !important; }
+        [data-card-body], [data-pagination-controls] { display: none !important; }
+        [data-print-cards] { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 </style>
 
@@ -168,7 +212,7 @@
         const tombol = document.getElementById('slip-export');
         if (!tombol) return;
 
-        const exportUrl = tombol.dataset.exportUrl;
+        const exportUrl = new URL(tombol.dataset.exportUrl, window.location.href);
         const label = tombol.querySelector('[data-ekspor-label]');
         const LABEL_AWAL = label ? label.textContent.trim() : 'Export Excel';
         const KEMBALI_SUKSES_MS = 2400;
@@ -210,7 +254,16 @@
             setExportState('muat', 'Menyiapkan…');
 
             try {
-                const respons = await fetch(exportUrl, {
+                const parameterAktif = new URL(window.location.href).searchParams;
+                const roleAktif = parameterAktif.get('role');
+                const filterAktif = roleAktif === 'siswa' ? parameterAktif.get('tingkat') : null;
+                exportUrl.searchParams.delete('role');
+                exportUrl.searchParams.delete('tingkat');
+                exportUrl.searchParams.delete('page');
+                if (roleAktif) exportUrl.searchParams.set('role', roleAktif);
+                if (filterAktif) exportUrl.searchParams.set('tingkat', filterAktif);
+
+                const respons = await fetch(exportUrl.toString(), {
                     credentials: 'same-origin',
                     cache: 'no-store',
                     headers: {

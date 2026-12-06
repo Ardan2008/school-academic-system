@@ -11,6 +11,7 @@ use App\Services\JadwalGuruService;
 use App\Services\JamBelajar;
 use App\Services\XlsxExportService;
 use App\Support\Kelas;
+use App\Support\NamaJurusan;
 use App\Support\Periode;
 use App\Support\StrukturKelas;
 use App\Support\Waktu;
@@ -52,15 +53,29 @@ class JadwalController extends Controller
         $hari = trim((string) $request->query('hari', ''));
         $hari = in_array($hari, $hariAktif, true) ? $hari : null;
 
-        $jadwal = JadwalPelajaran::query()
+        $queryJadwal = JadwalPelajaran::query()
             ->with(['mataPelajaran', 'sesi'])
             ->where('guru_id', $guru->id)
             ->where('tahun_ajaran', $periode['tahun_ajaran'])
             ->where('semester', $periode['semester'])
-            ->when($hari !== null, fn ($query) => $query->where('hari', $hari))
-            ->get()
+            ->published();
+
+        $jadwalSemua = (clone $queryJadwal)->get()
             ->sortBy(fn (JadwalPelajaran $item) => array_search($item->hari, JadwalPelajaran::HARI, true)
                 .'|'.$item->infoWaktu($konfigurasiJam)['mulai'])
+            ->values();
+        // `hari` memilih tab/filter awal di UI. Jangan menyaring sumber data di sini:
+        // kalender mingguan dan filter hari di sisi klien membutuhkan seluruh jadwal
+        // guru agar hari lain tetap dapat dipilih setelah URL memuat `hari`.
+        $jadwal = $jadwalSemua;
+        $kelas = $jadwalSemua
+            ->map(fn (JadwalPelajaran $item): array => [
+                'kelas' => Kelas::normalize((string) $item->kelas),
+                'jurusan' => NamaJurusan::kanonik((string) $item->jurusan),
+            ])
+            ->unique(fn (array $item): string => $item['jurusan'].'|'.$item['kelas'])
+            ->sort(fn (array $a, array $b) => strcasecmp($a['jurusan'], $b['jurusan'])
+                ?: StrukturKelas::bandingkanKelas($a['kelas'], $b['kelas']))
             ->values();
 
         $perHari = collect($hariAktif)
@@ -74,19 +89,9 @@ class JadwalController extends Controller
             ->filter(fn (JadwalPelajaran $item) => $item->infoWaktu($konfigurasiJam)['catatan'] !== [])
             ->values();
 
-        $kelas = $jadwal
-            ->map(fn (JadwalPelajaran $item) => [
-                'kelas' => Kelas::normalize((string) $item->kelas),
-                'jurusan' => trim((string) $item->jurusan),
-            ])
-            ->unique(fn (array $item) => $item['jurusan'].'|'.$item['kelas'])
-            ->sort(fn (array $a, array $b) => strcasecmp($a['jurusan'], $b['jurusan'])
-                ?: StrukturKelas::bandingkanKelas($a['kelas'], $b['kelas']))
-            ->values();
-
         $editId = trim((string) $request->query('edit', ''));
         $formJadwal = ctype_digit($editId)
-            ? JadwalPelajaran::where('guru_id', $guru->id)->find((int) $editId)
+            ? JadwalPelajaran::where('guru_id', $guru->id)->published()->find((int) $editId)
             : null;
 
         $mapelById = $mapel->keyBy(fn (MataPelajaran $item) => (int) $item->id);
@@ -101,16 +106,9 @@ class JadwalController extends Controller
         $sesiOptions = $this->jamBelajar->opsiPelajaran();
         $analysis = $this->jadwalGuru->analisis($guru, $periode, $konfigurasiJam);
 
-        $saran = collect($analysis['saran'])
-            ->when($hari !== null, fn ($kumpulan) => $kumpulan->where('hari', $hari))
-            ->values()
-            ->all();
-        $bentrokGroups = collect($analysis['bentrok'])
-            ->when($hari !== null, fn ($kumpulan) => $kumpulan->where('hari', $hari))
-            ->values()
-            ->all();
+        $saran = collect($analysis['saran'])->values()->all();
+        $bentrokGroups = collect($analysis['bentrok'])->values()->all();
         $catatanPerhatian = collect($analysis['items'])
-            ->when($hari !== null, fn ($kumpulan) => $kumpulan->where('hari', $hari))
             ->flatMap(fn (array $item) => array_merge($item['catatan'], $item['konflik']))
             ->filter()
             ->unique()

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\StatistikNilai;
 use App\Services\XlsxExportService;
+use App\Support\FilterKelas;
 use App\Support\Periode;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -48,7 +49,7 @@ class LaporanController extends Controller
             $filter['tahun_ajaran'],
             $filter['semester'],
             $filter['kelas'],
-            null,
+            $filter['jurusan'],
             $mapelIds,
             $filter['cari'],
             $guru
@@ -60,16 +61,19 @@ class LaporanController extends Controller
             $filter['tahun_ajaran'],
             $filter['semester'],
             $filter['kelas'],
-            null,
+            $filter['jurusan'],
             $mapelIds,
             $guru
         );
+
+        $kelasOpsi = FilterKelas::opsi($this->statistik->kelasDiampu($guru));
 
         return view('dashboard.guru.laporan.index', [
             'filter' => $filter,
             'semesters' => Periode::SEMESTERS,
             'tahunAjarans' => $this->statistik->tahunAjaranTersedia($mapelIds, $guru),
-            'kelasOptions' => $this->statistik->kelasDiampu($guru),
+            'kelasOpsi' => $kelasOpsi,
+            'kelasPilihan' => FilterKelas::pilihan($kelasOpsi, $filter['kelas'], $filter['jurusan']),
             'mapelDiampu' => $this->statistik->mapelDiampu($guru),
             'guru' => $guru,
 
@@ -77,7 +81,7 @@ class LaporanController extends Controller
                 $filter['tahun_ajaran'],
                 $filter['semester'],
                 $filter['kelas'],
-                null,
+                $filter['jurusan'],
                 $mapelIds,
                 $guru
             ),
@@ -103,7 +107,7 @@ class LaporanController extends Controller
             $filter['tahun_ajaran'],
             $filter['semester'],
             $filter['kelas'],
-            null,
+            $filter['jurusan'],
             $mapelIds,
             $filter['cari'],
             $guru
@@ -173,7 +177,7 @@ class LaporanController extends Controller
      * periode berjalan supaya laporan tidak pernah menampilkan angka dari
      * periode yang salah hanya karena satu isian salah ketik.
      *
-     * @return array{tahun_ajaran: string, semester: string, kelas: string, cari: string}
+     * @return array{tahun_ajaran: string, semester: string, kelas: string, jurusan: string, cari: string}
      */
     protected function filter(Request $request): array
     {
@@ -189,11 +193,16 @@ class LaporanController extends Controller
         }
 
         $cari = $request->query('cari', $request->query('search', $request->query('q', '')));
+        $kelas = FilterKelas::urai(
+            (string) $request->query('kelas', ''),
+            (string) $request->query('jurusan', '')
+        );
 
         return [
             'tahun_ajaran' => $tahunAjaran,
             'semester' => $semester,
-            'kelas' => trim((string) $request->query('kelas', '')),
+            'kelas' => $kelas['kelas'],
+            'jurusan' => $kelas['jurusan'],
             'cari' => mb_substr(trim((string) $cari), 0, self::MAKS_CARI),
         ];
     }
@@ -249,7 +258,7 @@ class LaporanController extends Controller
         }
 
         if ($filter['kelas'] !== '') {
-            $bagian[] = 'Kelas '.$filter['kelas'];
+            $bagian[] = 'Kelas '.$filter['kelas'].($filter['jurusan'] !== '' ? ' · '.$filter['jurusan'] : '');
         }
 
         if ($filter['cari'] !== '') {

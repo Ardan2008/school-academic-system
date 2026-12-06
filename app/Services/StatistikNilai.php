@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\JadwalPelajaran;
 use App\Models\MataPelajaran;
 use App\Models\Nilai;
 use App\Models\PenugasanMengajar;
@@ -65,23 +66,24 @@ class StatistikNilai
         ?string $kelas = null,
         ?string $jurusan = null,
         ?array $mapelIds = null,
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): Builder {
-        $query = Nilai::query();
+        $query = Nilai::query()->whereNotNull('nilai.nilai');
 
         if ($tahunAjaran !== null && $tahunAjaran !== '') {
-            $query->where('tahun_ajaran', $tahunAjaran);
+            $query->where('nilai.tahun_ajaran', $tahunAjaran);
         }
 
         if ($semester !== null && $semester !== '') {
-            $query->where('semester', $semester);
+            $query->where('nilai.semester', $semester);
         }
 
         if ($kelas !== null && $kelas !== '') {
-            $query->where('kelas', Kelas::normalize($kelas));
+            $query->where('nilai.kelas', Kelas::normalize($kelas));
 
             if ($jurusan !== null && $jurusan !== '') {
-                $query->where('jurusan', $jurusan);
+                $query->where('nilai.jurusan', $jurusan);
             }
         }
 
@@ -91,7 +93,7 @@ class StatistikNilai
                 return $query->whereRaw('1 = 0');
             }
 
-            $query->whereIn('mata_pelajaran_id', $mapelIds);
+            $query->whereIn('nilai.mata_pelajaran_id', $mapelIds);
         }
 
         if ($guru !== null && $this->penugasan->sudahDiatur($guru)) {
@@ -104,14 +106,26 @@ class StatistikNilai
             $query->where(function (Builder $sub) use ($pasangan) {
                 foreach ($pasangan as $item) {
                     $sub->orWhere(function (Builder $kondisi) use ($item) {
-                        $kondisi->where('mata_pelajaran_id', $item['mata_pelajaran_id'])
-                            ->where('kelas', $item['kelas']);
+                        $kondisi->where('nilai.mata_pelajaran_id', $item['mata_pelajaran_id'])
+                            ->where('nilai.kelas', $item['kelas']);
 
                         if ($item['jurusan'] !== '') {
-                            $kondisi->where('jurusan', $item['jurusan']);
+                            $kondisi->where('nilai.jurusan', $item['jurusan']);
                         }
                     });
                 }
+            });
+        }
+
+        $cari = trim((string) $cari);
+
+        if ($cari !== '') {
+            $query->whereHas('user', function (Builder $userQuery) use ($cari): void {
+                $userQuery->where('role', 'siswa')
+                    ->where(function (Builder $dalam) use ($cari): void {
+                        $dalam->where('name', 'like', '%'.$cari.'%')
+                            ->orWhere('nis', 'like', '%'.$cari.'%');
+                    });
             });
         }
 
@@ -129,14 +143,15 @@ class StatistikNilai
         ?string $kelas = null,
         ?string $jurusan = null,
         ?array $mapelIds = null,
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): array {
-        $baris = $this->queryNilai($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru)
+        $baris = $this->queryNilai($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru, $cari)
             ->selectRaw('count(*) as jumlah_nilai')
-            ->selectRaw('count(distinct user_id) as jumlah_siswa')
-            ->selectRaw('count(distinct mata_pelajaran_id) as jumlah_mapel')
-            ->selectRaw('avg(nilai) as rata_rata')
-            ->selectRaw('sum(case when nilai >= kkm then 1 else 0 end) as tuntas')
+            ->selectRaw('count(distinct nilai.user_id) as jumlah_siswa')
+            ->selectRaw('count(distinct nilai.mata_pelajaran_id) as jumlah_mapel')
+            ->selectRaw('avg(nilai.nilai) as rata_rata')
+            ->selectRaw('sum(case when nilai.nilai >= nilai.kkm then 1 else 0 end) as tuntas')
             ->first();
 
         $jumlahNilai = (int) ($baris?->jumlah_nilai ?? 0);
@@ -195,15 +210,16 @@ class StatistikNilai
         ?string $kelas = null,
         ?string $jurusan = null,
         ?array $mapelIds = null,
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): Collection {
-        return $this->queryNilai($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru)
-            ->selectRaw('kelas, jurusan')
+        return $this->queryNilai($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru, $cari)
+            ->selectRaw('nilai.kelas, nilai.jurusan')
             ->selectRaw('count(*) as jumlah_nilai')
-            ->selectRaw('count(distinct user_id) as jumlah_siswa')
-            ->selectRaw('avg(nilai) as rata_rata')
-            ->selectRaw('sum(case when nilai >= kkm then 1 else 0 end) as tuntas')
-            ->groupBy('kelas', 'jurusan')
+            ->selectRaw('count(distinct nilai.user_id) as jumlah_siswa')
+            ->selectRaw('avg(nilai.nilai) as rata_rata')
+            ->selectRaw('sum(case when nilai.nilai >= nilai.kkm then 1 else 0 end) as tuntas')
+            ->groupBy('nilai.kelas', 'nilai.jurusan')
             ->get()
             ->sort(fn ($a, $b) => $this->bandingkanKelasJurusan((string) $a->jurusan, (string) $a->kelas, (string) $b->jurusan, (string) $b->kelas))
             ->values()
@@ -227,10 +243,11 @@ class StatistikNilai
         ?array $mapelIds = null,
         int $perHalaman = 5,
         string $namaHalaman = 'kelas_page',
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): LengthAwarePaginator {
         return $this->bagiHalaman(
-            $this->rekapPerKelas($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru),
+            $this->rekapPerKelas($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru, $cari),
             $perHalaman,
             $namaHalaman
         );
@@ -252,10 +269,11 @@ class StatistikNilai
         ?array $mapelIds = null,
         int $perHalaman = 5,
         string $namaHalaman = 'mapel_page',
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): LengthAwarePaginator {
         return $this->bagiHalaman(
-            $this->rekapPerMataPelajaran($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru),
+            $this->rekapPerMataPelajaran($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru, $cari),
             $perHalaman,
             $namaHalaman
         );
@@ -274,11 +292,13 @@ class StatistikNilai
     public function bagiHalaman(Collection $semua, int $perHalaman = 5, string $namaHalaman = 'page'): LengthAwarePaginator
     {
         $perHalaman = max($perHalaman, 1);
-        $halaman = Paginator::resolveCurrentPage($namaHalaman);
+        $total = $semua->count();
+        $halamanTerakhir = max(1, (int) ceil($total / $perHalaman));
+        $halaman = min(max(1, Paginator::resolveCurrentPage($namaHalaman)), $halamanTerakhir);
 
         return new LengthAwarePaginator(
             $semua->forPage($halaman, $perHalaman)->values(),
-            $semua->count(),
+            $total,
             $perHalaman,
             $halaman,
             [
@@ -300,12 +320,13 @@ class StatistikNilai
         ?string $kelas = null,
         ?string $jurusan = null,
         ?array $mapelIds = null,
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): array {
-        $baris = $this->queryNilai(null, null, $kelas, $jurusan, $mapelIds, $guru)
-            ->selectRaw('tahun_ajaran, semester')
-            ->selectRaw('avg(nilai) as rata_rata')
-            ->groupBy('tahun_ajaran', 'semester')
+        $baris = $this->queryNilai(null, null, $kelas, $jurusan, $mapelIds, $guru, $cari)
+            ->selectRaw('nilai.tahun_ajaran, nilai.semester')
+            ->selectRaw('avg(nilai.nilai) as rata_rata')
+            ->groupBy('nilai.tahun_ajaran', 'nilai.semester')
             ->get()
             ->filter(fn ($row) => Periode::semesterValid($row->semester) && Periode::tahunAjaranValid($row->tahun_ajaran))
             ->sortBy(fn ($row) => Periode::urutan((string) $row->tahun_ajaran, (string) $row->semester))
@@ -395,9 +416,10 @@ class StatistikNilai
         ?string $kelas = null,
         ?string $jurusan = null,
         ?array $mapelIds = null,
-        ?User $guru = null
+        ?User $guru = null,
+        ?string $cari = null
     ): Collection {
-        $baris = $this->queryNilai($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru)
+        $baris = $this->queryNilai($tahunAjaran, $semester, $kelas, $jurusan, $mapelIds, $guru, $cari)
             ->join('mata_pelajaran', 'mata_pelajaran.id', '=', 'nilai.mata_pelajaran_id')
             ->selectRaw('mata_pelajaran.kode as kode')
             ->selectRaw('mata_pelajaran.nama as nama')
@@ -470,16 +492,53 @@ class StatistikNilai
                 ->values();
         }
 
-        return $this->queryNilai(null, null, null, null, $this->mapelIdsDiampu($guru))
+        $mapelIds = $this->mapelIdsDiampu($guru);
+
+        if ($mapelIds === []) {
+            return collect();
+        }
+
+        $dariNilai = $this->queryNilai(null, null, null, null, $mapelIds)
             ->selectRaw('kelas, jurusan')
             ->distinct()
             ->get()
-            ->sort(fn ($a, $b) => $this->bandingkanKelasJurusan((string) $a->jurusan, (string) $a->kelas, (string) $b->jurusan, (string) $b->kelas))
-            ->values()
             ->map(fn ($row) => [
                 'kelas' => Kelas::normalize((string) $row->kelas),
                 'jurusan' => trim((string) $row->jurusan),
             ]);
+
+        $dariJadwal = JadwalPelajaran::query()
+            ->where('guru_id', $guru->id)
+            ->whereIn('mata_pelajaran_id', $mapelIds)
+            ->get(['kelas', 'jurusan'])
+            ->map(fn (JadwalPelajaran $jadwal) => [
+                'kelas' => Kelas::normalize((string) $jadwal->kelas),
+                'jurusan' => trim((string) $jadwal->jurusan),
+            ]);
+
+        $eksplisit = $dariNilai
+            ->concat($dariJadwal)
+            ->filter(fn (array $item) => $item['kelas'] !== '')
+            ->unique(fn (array $item) => $item['jurusan'].'|'.$item['kelas']);
+
+        if ($eksplisit->isEmpty()) {
+            $eksplisit = User::query()
+                ->where('role', 'siswa')
+                ->where('status', User::STATUS_AKTIF)
+                ->whereNotNull('kelas')
+                ->where('kelas', '!=', '')
+                ->get(['kelas', 'jurusan'])
+                ->map(fn (User $siswa) => [
+                    'kelas' => Kelas::normalize((string) $siswa->kelas),
+                    'jurusan' => trim((string) $siswa->jurusan),
+                ])
+                ->filter(fn (array $item) => $item['kelas'] !== '')
+                ->unique(fn (array $item) => $item['jurusan'].'|'.$item['kelas']);
+        }
+
+        return $eksplisit
+            ->sort(fn ($a, $b) => $this->bandingkanKelasJurusan($a['jurusan'], $a['kelas'], $b['jurusan'], $b['kelas']))
+            ->values();
     }
 
     /**

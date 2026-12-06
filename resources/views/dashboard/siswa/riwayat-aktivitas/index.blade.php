@@ -50,7 +50,7 @@
             </span>
         </div>
 
-        <div class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60" data-reveal>
+        <div class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60" data-reveal data-pagination-region="riwayat-aktivitas">
             <div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                 <div class="flex min-w-0 items-center gap-3">
                     <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
@@ -69,7 +69,7 @@
             <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/40 px-4 py-3 sm:px-5">
                 <span class="mr-1 hidden text-xs font-semibold uppercase tracking-wide text-slate-400 sm:inline">Kategori</span>
 
-                <a href="{{ $urlKategori('') }}"
+                <a href="{{ $urlKategori('') }}" data-pagination-filter
                    @class([
                         'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
                         'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $kategori === '',
@@ -79,7 +79,7 @@
                 </a>
 
                 @foreach ($kategoriOptions as $nilai => $label)
-                    <a href="{{ $urlKategori($nilai) }}"
+                    <a href="{{ $urlKategori($nilai) }}" data-pagination-filter
                        @class([
                             'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
                             'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $kategori === $nilai,
@@ -92,7 +92,7 @@
             </div>
 
             {{-- Pencarian dan rentang tanggal --}}
-            <form method="GET" action="{{ route('dashboard.siswa.riwayat-aktivitas.index') }}"
+            <form method="GET" action="{{ route('dashboard.siswa.riwayat-aktivitas.index') }}" data-pagination-filter
                   class="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/40 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-12">
                 @if ($kategori !== '')
                     <input type="hidden" name="kategori" value="{{ $kategori }}">
@@ -138,7 +138,7 @@
                     </button>
 
                     @if ($adaFilter)
-                        <a href="{{ route('dashboard.siswa.riwayat-aktivitas.index') }}"
+                        <a href="{{ route('dashboard.siswa.riwayat-aktivitas.index') }}" data-pagination-filter
                            title="Reset semua filter"
                            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50">
                             <x-lucide-rotate-ccw class="h-4 w-4" />
@@ -161,7 +161,7 @@
                         @endif
                     </p>
                     @if ($adaFilter)
-                        <a href="{{ route('dashboard.siswa.riwayat-aktivitas.index') }}"
+                        <a href="{{ route('dashboard.siswa.riwayat-aktivitas.index') }}" data-pagination-filter
                            class="text-xs text-primary-60 underline underline-offset-2 hover:text-primary-70">
                             Hapus semua filter
                         </a>

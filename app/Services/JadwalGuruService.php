@@ -6,8 +6,10 @@ use App\Models\ActivityLog;
 use App\Models\JadwalPelajaran;
 use App\Models\JamBelajarKonfigurasi;
 use App\Models\SesiJamBelajar;
+use App\Models\Ruangan;
 use App\Models\User;
 use App\Support\Kelas;
+use App\Support\NamaJurusan;
 use App\Support\PerbandinganData;
 use App\Support\StrukturKelas;
 use Illuminate\Database\Eloquent\Builder;
@@ -42,10 +44,14 @@ class JadwalGuruService
      * @param  array{tahun_ajaran: string, semester: string}  $periode
      * @return array<string, mixed>
      */
-    public function analisis(User $guru, array $periode, ?JamBelajarKonfigurasi $konfigurasi = null): array
-    {
+    public function analisis(
+        User $guru,
+        array $periode,
+        ?JamBelajarKonfigurasi $konfigurasi = null,
+        bool $hanyaPublished = true,
+    ): array {
         $konfigurasi ??= $this->jamBelajar->konfigurasi();
-        $semua = $this->queryJadwal($periode)->get();
+        $semua = $this->queryJadwal($periode, $hanyaPublished)->get();
         $milik = $this->urutanJadwal($semua->where('guru_id', $guru->id), $konfigurasi);
 
         return $this->bangunAnalisis($milik, $semua, $konfigurasi, $guru);
@@ -58,24 +64,36 @@ class JadwalGuruService
      * @param  array{tahun_ajaran: string, semester: string}  $periode
      * @return array<string, mixed>
      */
-    public function analisisSemua(array $periode, ?JamBelajarKonfigurasi $konfigurasi = null): array
-    {
+    public function analisisSemua(
+        array $periode,
+        ?JamBelajarKonfigurasi $konfigurasi = null,
+        string $rombel = '',
+    ): array {
         $konfigurasi ??= $this->jamBelajar->konfigurasi();
         $semua = $this->queryJadwal($periode)->get();
-        $semuaUrut = $this->urutanJadwal($semua, $konfigurasi);
+        $milik = $rombel === ''
+            ? $semua
+            : $semua->filter(fn (JadwalPelajaran $item): bool => $this->kunciRombel($item) === $rombel)->values();
+        $milikUrut = $this->urutanJadwal($milik, $konfigurasi);
 
-        return $this->bangunAnalisis($semuaUrut, $semua, $konfigurasi);
+        return $this->bangunAnalisis($milikUrut, $semua, $konfigurasi);
+    }
+
+    private function kunciRombel(JadwalPelajaran $jadwal): string
+    {
+        return Kelas::normalize((string) $jadwal->kelas).'|'.trim((string) $jadwal->jurusan);
     }
 
     /**
      * @param  array{tahun_ajaran: string, semester: string}  $periode
      */
-    private function queryJadwal(array $periode): Builder
+    private function queryJadwal(array $periode, bool $hanyaPublished = false): Builder
     {
         return JadwalPelajaran::query()
             ->with(['mataPelajaran', 'sesi', 'guru'])
             ->where('tahun_ajaran', $periode['tahun_ajaran'])
-            ->where('semester', $periode['semester']);
+            ->where('semester', $periode['semester'])
+            ->when($hanyaPublished, fn (Builder $query) => $query->published());
     }
 
     private function urutanJadwal(Collection $jadwal, JamBelajarKonfigurasi $konfigurasi): Collection
@@ -192,6 +210,12 @@ class JadwalGuruService
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
+    /**
+     * Evaluasi bentrok guru, ruangan, dan kelas untuk satu usulan slot jadwal.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
     public function cekBentrok(array $data, ?User $guru, int|array|null $kecualiId = null): array
     {
         $periode = data_get($data, 'periode', []);
@@ -200,6 +224,34 @@ class JadwalGuruService
         $selesai = substr((string) ($data['jam_selesai'] ?? ''), 0, 5);
         [$kelas, $jurusan] = $this->rombel((string) ($data['rombel'] ?? ''));
         $ruang = trim((string) ($data['ruang'] ?? ''));
+        $roomId = (int) ($data['room_id'] ?? 0);
+        $ruanganAktif = null;
+        $ruanganStatus = 'idle'; // 'idle' | 'success' | 'conflict' | 'invalid'
+        $ruanganPesanError = null;
+        $ruanganKodeEfektif = $ruang;
+
+        if ($roomId > 0) {
+            $ruanganAktif = Ruangan::query()->find($roomId);
+            if ($ruanganAktif === null) {
+                $ruanganStatus = 'invalid';
+                $ruanganPesanError = 'Ruangan yang dipilih tidak ditemukan di Data Ruangan.';
+            } elseif ($ruanganAktif->status !== 'Aktif') {
+                $ruanganStatus = 'invalid';
+                $ruanganKodeEfektif = $ruanganAktif->kode;
+                $ruanganPesanError = "Ruangan {$ruanganAktif->kode} berstatus Nonaktif dan tidak dapat digunakan. Pilih ruangan aktif yang tersedia.";
+            } else {
+                $ruanganKodeEfektif = $ruanganAktif->kode;
+            }
+        } elseif ($ruang !== '') {
+            $ruanganAktif = Ruangan::query()
+                ->whereRaw('LOWER(kode) = ?', [mb_strtolower($ruang)])
+                ->first();
+            if ($ruanganAktif !== null && $ruanganAktif->status !== 'Aktif') {
+                $ruanganStatus = 'invalid';
+                $ruanganKodeEfektif = $ruanganAktif->kode;
+                $ruanganPesanError = "Ruangan {$ruanganAktif->kode} berstatus Nonaktif dan tidak dapat digunakan. Pilih ruangan aktif yang tersedia.";
+            }
+        }
 
         $query = JadwalPelajaran::query()
             ->with(['mataPelajaran', 'sesi', 'guru'])
@@ -220,10 +272,16 @@ class JadwalGuruService
                     && $this->beririsan($this->waktu($item, $konfigurasi), $mulai, $selesai);
             })->values();
 
-        $ruangBentrok = $ruang === ''
+        $ruanganDipilih = $roomId > 0 || $ruang !== '';
+        $ruangBentrok = (! $ruanganDipilih || $ruanganStatus === 'invalid')
             ? collect()
-            : $calon->filter(function (JadwalPelajaran $item) use ($konfigurasi, $ruang, $mulai, $selesai): bool {
-                return strcasecmp(trim((string) $item->ruang), $ruang) === 0
+            : $calon->filter(function (JadwalPelajaran $item) use ($konfigurasi, $roomId, $ruanganKodeEfektif, $ruanganAktif, $mulai, $selesai): bool {
+                $targetRoomId = $roomId > 0 ? $roomId : (int) ($ruanganAktif?->id ?? 0);
+                $ruangSama = $targetRoomId > 0
+                    ? ((int) $item->room_id === $targetRoomId || ($item->room_id === null && strcasecmp(trim((string) $item->ruang), $ruanganKodeEfektif) === 0))
+                    : ($item->room_id === null && strcasecmp(trim((string) $item->ruang), $ruanganKodeEfektif) === 0);
+
+                return $ruangSama
                     && $this->beririsan($this->waktu($item, $konfigurasi), $mulai, $selesai);
             })->values();
 
@@ -238,16 +296,67 @@ class JadwalGuruService
                 && $this->beririsan($this->waktu($item, $konfigurasi), $mulai, $selesai);
         })->values();
 
+        if ($ruanganStatus !== 'invalid') {
+            if (! $ruanganDipilih) {
+                $ruanganStatus = 'idle';
+            } elseif ($ruangBentrok->isNotEmpty()) {
+                $ruanganStatus = 'conflict';
+            } else {
+                $ruanganStatus = 'success';
+            }
+        }
+
         $pemeriksaan = [
-            ['label' => 'Guru bebas', 'aman' => $guruBentrok->isEmpty()],
-            ['label' => 'Ruang kosong', 'aman' => $ruangBentrok->isEmpty()],
-            ['label' => 'Kelas tidak punya pelajaran lain', 'aman' => $kelasBentrok->isEmpty()],
+            [
+                'key' => 'guru',
+                'label' => 'Guru bebas',
+                'aman' => $guruBentrok->isEmpty(),
+                'status' => $guruBentrok->isEmpty() ? 'success' : 'conflict',
+                'status_label' => $guruBentrok->isEmpty() ? 'Bebas' : 'Bentrok',
+            ],
+            [
+                'key' => 'ruang',
+                'label' => match ($ruanganStatus) {
+                    'idle' => 'Ruangan belum dipilih',
+                    'invalid' => 'Ruangan nonaktif / tidak valid',
+                    'conflict' => 'Ruangan bentrok',
+                    default => 'Ruang kosong',
+                },
+                'aman' => match ($ruanganStatus) {
+                    'idle' => null,
+                    'success' => true,
+                    default => false,
+                },
+                'status' => $ruanganStatus,
+                'status_label' => match ($ruanganStatus) {
+                    'idle' => 'Belum dipilih',
+                    'invalid' => 'Tidak valid',
+                    'conflict' => 'Bentrok',
+                    default => 'Tersedia',
+                },
+            ],
+            [
+                'key' => 'kelas',
+                'label' => 'Kelas tidak punya pelajaran lain',
+                'aman' => $kelasBentrok->isEmpty(),
+                'status' => $kelasBentrok->isEmpty() ? 'success' : 'conflict',
+                'status_label' => $kelasBentrok->isEmpty() ? 'Aman' : 'Bentrok',
+            ],
         ];
 
-        $aman = collect($pemeriksaan)->every(fn (array $item) => $item['aman']);
+        $aman = collect($pemeriksaan)->every(fn (array $item) => $item['aman'] !== false);
         $sesiLabel = (string) ($data['sesi_label'] ?? '');
         $durasi = $this->durasi($mulai, $selesai);
         $detailKonflik = $this->detailKonflikCek($guruBentrok, $ruangBentrok, $kelasBentrok, $konfigurasi);
+
+        if ($ruanganPesanError !== null) {
+            $detailKonflik[] = [
+                'jenis' => 'ruang',
+                'judul' => $ruanganAktif === null ? 'Ruangan Tidak Ditemukan' : 'Ruangan Nonaktif',
+                'pesan' => $ruanganPesanError,
+                'jadwal' => null,
+            ];
+        }
 
         $rekomendasi = $aman ? [] : $this->rekomendasiCekBentrok(
             $periode,
@@ -257,24 +366,101 @@ class JadwalGuruService
             $guru,
             $kelas,
             $jurusan,
-            $ruang,
+            $ruanganKodeEfektif,
             $kecualiId,
             $konfigurasi,
             $guruBentrok->isNotEmpty(),
             $kelasBentrok->isNotEmpty(),
-            $ruangBentrok->isNotEmpty(),
+            $ruangBentrok->isNotEmpty() || $ruanganStatus === 'invalid',
+            $ruanganStatus === 'invalid',
         );
+
+        $pesan = match (true) {
+            ! $aman && $ruanganPesanError !== null && count($detailKonflik) === 1 => $ruanganPesanError,
+            ! $aman => $this->ringkasanPesanKonflik($detailKonflik),
+            ! $ruanganDipilih => 'Guru dan kelas aman. Pilih ruangan aktif jika jadwal menggunakan ruangan.',
+            default => 'Tidak ada bentrok. Jadwal siap disimpan.',
+        };
 
         return [
             'aman' => $aman,
+            'ruangan_belum_dipilih' => ! $ruanganDipilih,
+            'ruangan_status' => $ruanganStatus,
             'ringkasan' => trim($hari.' · '.$sesiLabel.' · '.$mulai.'–'.$selesai.' · '.$durasi, ' ·'),
             'pemeriksaan' => $pemeriksaan,
             'konflik' => $detailKonflik,
             'rekomendasi' => $rekomendasi,
-            'pesan' => $aman
-                ? 'Tidak ada bentrok. Jadwal siap disimpan.'
-                : $this->ringkasanPesanKonflik($detailKonflik),
+            'pesan' => $pesan,
         ];
+    }
+
+    /**
+     * Ambil daftar seluruh master ruangan beserta ketersediaannya pada slot hari & waktu tertentu.
+     *
+     * @param  array{tahun_ajaran?: string, semester?: string}  $periode
+     * @return array<int, array<string, mixed>>
+     */
+    public function ruanganUntukSlot(
+        array $periode,
+        string $hari,
+        string $mulai,
+        string $selesai,
+        int|array|null $kecualiId = null,
+        ?int $roomIdTerpilih = null,
+    ): array {
+        $master = Ruangan::query()
+            ->orderBy('kode')
+            ->get(['id', 'kode', 'status']);
+
+        $slotLengkap = $hari !== '' && $mulai !== '' && $selesai !== '';
+        $jadwalBentrok = collect();
+
+        if ($slotLengkap) {
+            $konfigurasi = $this->jamBelajar->konfigurasi();
+            $jadwalBentrok = JadwalPelajaran::query()
+                ->with(['mataPelajaran', 'guru'])
+                ->where('tahun_ajaran', $periode['tahun_ajaran'] ?? '')
+                ->where('semester', $periode['semester'] ?? '')
+                ->where('hari', $hari)
+                ->when($kecualiId !== null, function ($query) use ($kecualiId): void {
+                    $query->whereNotIn('id', is_array($kecualiId) ? $kecualiId : [$kecualiId]);
+                })
+                ->get()
+                ->filter(fn (JadwalPelajaran $item): bool => $this->beririsan($this->waktu($item, $konfigurasi), $mulai, $selesai))
+                ->values();
+        }
+
+        return $master->map(function (Ruangan $ruangan) use ($jadwalBentrok, $slotLengkap, $roomIdTerpilih): array {
+            $bentrokItem = $slotLengkap
+                ? $jadwalBentrok->first(function (JadwalPelajaran $item) use ($ruangan): bool {
+                    return (int) $item->room_id === (int) $ruangan->id
+                        || ($item->room_id === null && strcasecmp(trim((string) $item->ruang), $ruangan->kode) === 0);
+                })
+                : null;
+
+            $nonaktif = $ruangan->status !== 'Aktif';
+            $bentrok = $bentrokItem !== null;
+            $statusKetersediaan = match (true) {
+                $nonaktif => 'nonaktif',
+                $bentrok => 'bentrok',
+                default => 'tersedia',
+            };
+
+            $konflikRingkas = $bentrokItem === null
+                ? ''
+                : trim((string) $bentrokItem->kelas.' '.(string) $bentrokItem->jurusan).' · '.($bentrokItem->mataPelajaran?->nama ?? 'Pelajaran');
+
+            return [
+                'id' => (int) $ruangan->id,
+                'kode' => $ruangan->kode,
+                'status' => $ruangan->status,
+                'tersedia' => ! $nonaktif && ! $bentrok,
+                'bentrok' => $bentrok,
+                'status_ketersediaan' => $statusKetersediaan,
+                'dipilih_saat_ini' => $roomIdTerpilih !== null && (int) $ruangan->id === $roomIdTerpilih,
+                'konflik_ringkas' => $konflikRingkas,
+            ];
+        })->values()->all();
     }
 
     /** @return Collection<int, JadwalPelajaran> */
@@ -300,6 +486,7 @@ class JadwalGuruService
                     'jam_selesai' => $selesai,
                     'rombel' => $jadwal->kelas.'|'.$jadwal->jurusan,
                     'ruang' => (string) $jadwal->ruang,
+                    'room_id' => $jadwal->room_id,
                     'sesi_label' => 'Sesi '.$nomor,
                 ], $jadwal->guru, $kecuali);
 
@@ -574,9 +761,10 @@ class JadwalGuruService
 
         $mulai = substr((string) $sesi->jam_mulai, 0, 5);
         $selesai = substr((string) $sesi->jam_selesai, 0, 5);
+        $pesanWaktu = $this->jamBelajar->pesanKesalahanWaktu($hari, $mulai, $selesai, $konfigurasi);
 
-        if ($mulai >= $selesai || ! $this->jamBelajar->dalamRentang($mulai, $selesai)) {
-            throw ValidationException::withMessages(['sesi_id' => 'Waktu sesi yang dipilih tidak valid.']);
+        if ($pesanWaktu !== null) {
+            throw ValidationException::withMessages(['sesi_id' => $pesanWaktu]);
         }
 
         return [$mulai, $selesai];
@@ -619,8 +807,7 @@ class JadwalGuruService
                 $kelasBentrok->push($calon);
             }
 
-            if ($ruang !== ''
-                && strcasecmp(trim((string) $calon->ruang), $ruang) === 0) {
+            if ($ruang !== '' && $this->ruanganSama($calon, $jadwal)) {
                 $ruangBentrok->push($calon);
             }
         }
@@ -735,9 +922,10 @@ class JadwalGuruService
 
                 $mulai = substr((string) $sesi->jam_mulai, 0, 5);
                 $selesai = substr((string) $sesi->jam_selesai, 0, 5);
+                $pesanWaktu = $this->jamBelajar->pesanKesalahanWaktu((string) $jadwal->hari, $mulai, $selesai, $konfigurasi);
 
-                if ($mulai >= $selesai || ! $this->jamBelajar->dalamRentang($mulai, $selesai)) {
-                    throw ValidationException::withMessages(['sesi_id' => 'Waktu sesi yang dipilih tidak valid.']);
+                if ($pesanWaktu !== null) {
+                    throw ValidationException::withMessages(['sesi_id' => $pesanWaktu]);
                 }
 
                 $rencana[$id] = [
@@ -1066,7 +1254,7 @@ class JadwalGuruService
     ): array {
         $waktu = $this->waktu($item, $konfigurasi);
         $perluDisesuaikan = $waktu['label'] !== $waktu['tersimpan'];
-        $jurusan = trim((string) $item->jurusan);
+        $jurusan = NamaJurusan::kanonik((string) $item->jurusan);
         $singkatan = $this->singkatanJurusan($jurusan);
         $warna = self::WARNA_JURUSAN[$singkatan] ?? ['bg' => '#EEF2F8', 'text' => '#334155'];
         $konflik = $this->konflikUntuk($item, $semua, $konfigurasi, $guru);
@@ -1088,8 +1276,9 @@ class JadwalGuruService
             'kelas' => Kelas::normalize((string) $item->kelas),
             'jurusan' => $jurusan,
             'jurusan_singkat' => $singkatan,
-            'rombel_key' => $jurusan.'|'.Kelas::normalize((string) $item->kelas),
+            'rombel_key' => Kelas::normalize((string) $item->kelas).'|'.$jurusan,
             'ruang' => trim((string) $item->ruang),
+            'room_id' => $item->room_id === null ? null : (int) $item->room_id,
             'warna_bg' => $warna['bg'],
             'warna_teks' => $warna['text'],
             'perlu_disesuaikan' => $perluDisesuaikan,
@@ -1097,6 +1286,10 @@ class JadwalGuruService
             'konflik' => $konflik,
             'status' => $perluDisesuaikan ? 'perlu_disesuaikan' : 'sesuai',
             'status_label' => $perluDisesuaikan ? 'Perlu disesuaikan' : 'Sesuai',
+            'tahun_ajaran' => (string) $item->tahun_ajaran,
+            'semester' => (string) $item->semester,
+            'status_publish' => (string) $item->status,
+            'status_publish_label' => $item->statusLabel(),
             'catatan' => $waktu['catatan'],
         ];
     }
@@ -1251,8 +1444,7 @@ class JadwalGuruService
                     }
 
                     $samaGuru = (int) $calon->guru_id === (int) $jadwal->guru_id;
-                    $samaRuang = $ruang !== ''
-                        && strcasecmp(trim((string) $calon->ruang), $ruang) === 0;
+                    $samaRuang = $ruang !== '' && $this->ruanganSama($calon, $jadwal);
                     $samaKelas = Kelas::normalize((string) $calon->kelas) === $kelas
                         && $this->jurusanCocok($jurusan, trim((string) $calon->jurusan));
 
@@ -1374,7 +1566,7 @@ class JadwalGuruService
 
                 $ruangA = trim((string) $a->ruang);
                 $ruangB = trim((string) $b->ruang);
-                if ($ruangA !== '' && $ruangB !== '' && strcasecmp($ruangA, $ruangB) === 0) {
+                if ($this->ruanganSama($a, $b)) {
                     $alasan['ruang'] = [
                         'pesan' => 'Ruang '.$ruangA.' dipakai kelas '.$kelasA.' dan '.$kelasB.' bersamaan',
                         'resource' => Str::lower($ruangA),
@@ -1486,7 +1678,7 @@ class JadwalGuruService
                 $hasil[] = 'Bentrok guru dengan '.$namaMapel.' kelas '.$kelasCalon;
             }
 
-            if ($ruang !== '' && strcasecmp(trim((string) $calon->ruang), $ruang) === 0) {
+            if ($ruang !== '' && $this->ruanganSama($calon, $jadwal)) {
                 $hasil[] = $milikGuru
                     ? 'Bentrok ruang '.$ruang.' dengan kelas '.$kelasCalon
                     : 'Bentrok ruang '.$ruang.' dengan jadwal lain';
@@ -1664,26 +1856,31 @@ class JadwalGuruService
         bool $guruBentrok,
         bool $kelasBentrok,
         bool $ruangBentrok,
+        bool $ruangTidakValid = false,
     ): array {
         $rekomendasi = [];
 
         if ($ruangBentrok) {
             foreach ($this->ruangAlternatifTersedia($periode, $hari, $mulai, $selesai, $ruang, $kecualiId, $konfigurasi) as $ruangAlternatif) {
-                if (! $this->slotAman($periode, $hari, $mulai, $selesai, $guru, $kelas, $jurusan, $ruangAlternatif, $kecualiId, $konfigurasi)) {
+                if (! $this->slotAman($periode, $hari, $mulai, $selesai, $guru, $kelas, $jurusan, (string) $ruangAlternatif->kode, $kecualiId, $konfigurasi)) {
                     continue;
                 }
 
                 $rekomendasi[] = [
                     'jenis' => 'ruang',
-                    'label' => 'Gunakan ruang '.$ruangAlternatif,
+                    'label' => 'Gunakan ruang '.$ruangAlternatif->label(),
                     'deskripsi' => 'Ruang tersedia pada sesi yang sama tanpa bentrok guru atau kelas.',
-                    'nilai' => ['ruang' => $ruangAlternatif],
+                    'nilai' => ['room_id' => (int) $ruangAlternatif->id],
                 ];
 
                 if (count($rekomendasi) >= 3) {
                     return $rekomendasi;
                 }
             }
+        }
+
+        if ($ruangTidakValid) {
+            return $rekomendasi;
         }
 
         foreach ($this->sesiAlternatifTersedia($periode, $hari, $mulai, $selesai, $guru, $kelas, $jurusan, $ruang, $kecualiId, $konfigurasi) as $sesiAlternatif) {
@@ -1703,40 +1900,29 @@ class JadwalGuruService
     }
 
     /**
-     * @return array<int, string>
+     * @return \Illuminate\Database\Eloquent\Collection<int, Ruangan>
      */
-    private function ruangAlternatifTersedia(array $periode, string $hari, string $mulai, string $selesai, string $ruangSaatIni, int|array|null $kecualiId, JamBelajarKonfigurasi $konfigurasi): array
+    private function ruangAlternatifTersedia(array $periode, string $hari, string $mulai, string $selesai, string $ruangSaatIni, int|array|null $kecualiId, JamBelajarKonfigurasi $konfigurasi)
     {
-        $query = JadwalPelajaran::query()
-            ->where('tahun_ajaran', $periode['tahun_ajaran'] ?? '')
-            ->where('semester', $periode['semester'] ?? '')
-            ->whereNotNull('ruang')
-            ->where('ruang', '!=', '')
-            ->when($kecualiId !== null, fn ($query) => $query->whereNotIn('id', is_array($kecualiId) ? $kecualiId : [$kecualiId]));
-
-        $ruangKandidat = $query->pluck('ruang')
-            ->map(fn ($ruang) => trim((string) $ruang))
-            ->filter()
-            ->unique()
-            ->reject(fn ($ruang) => strcasecmp($ruang, $ruangSaatIni) === 0)
-            ->values();
-
         $ruangTerpakai = JadwalPelajaran::query()
             ->where('tahun_ajaran', $periode['tahun_ajaran'] ?? '')
             ->where('semester', $periode['semester'] ?? '')
             ->where('hari', $hari)
             ->when($kecualiId !== null, fn ($query) => $query->whereNotIn('id', is_array($kecualiId) ? $kecualiId : [$kecualiId]))
             ->get()
-            ->filter(fn (JadwalPelajaran $item) => $this->beririsan($this->waktu($item, $konfigurasi), $mulai, $selesai))
-            ->map(fn (JadwalPelajaran $item) => Str::lower(trim((string) $item->ruang)))
-            ->filter()
-            ->unique()
-            ->values();
+            ->filter(fn (JadwalPelajaran $item) => $this->beririsan($this->waktu($item, $konfigurasi), $mulai, $selesai));
+        $roomIdsTerpakai = $ruangTerpakai->pluck('room_id')->filter()->map(fn ($id) => (int) $id)->all();
+        $namaLegacyTerpakai = $ruangTerpakai->whereNull('room_id')->pluck('ruang')->map(fn ($nama) => Str::lower(trim((string) $nama)))->all();
 
-        return $ruangKandidat
-            ->reject(fn ($ruang) => $ruangTerpakai->contains(Str::lower($ruang)))
+        return Ruangan::query()
+            ->where('status', 'Aktif')
+            ->orderBy('kode')
+            ->get()
+            ->reject(fn (Ruangan $ruang): bool => strcasecmp((string) $ruang->kode, $ruangSaatIni) === 0
+                || in_array((int) $ruang->id, $roomIdsTerpakai, true)
+                || in_array(Str::lower((string) $ruang->kode), $namaLegacyTerpakai, true))
             ->take(5)
-            ->all();
+            ->values();
     }
 
     /**
@@ -1807,6 +1993,18 @@ class JadwalGuruService
         }
 
         return true;
+    }
+
+    private function ruanganSama(JadwalPelajaran $pertama, JadwalPelajaran $kedua): bool
+    {
+        if ($pertama->room_id !== null && $kedua->room_id !== null) {
+            return (int) $pertama->room_id === (int) $kedua->room_id;
+        }
+
+        $namaPertama = trim((string) $pertama->ruang);
+        $namaKedua = trim((string) $kedua->ruang);
+
+        return $namaPertama !== '' && $namaKedua !== '' && strcasecmp($namaPertama, $namaKedua) === 0;
     }
 
     private function pesanBentrok(?JadwalPelajaran $bentrok, bool $guru): string

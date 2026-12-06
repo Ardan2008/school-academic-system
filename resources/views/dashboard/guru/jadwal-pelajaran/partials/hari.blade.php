@@ -1,5 +1,7 @@
 @php
     $bisaKelola = $bisaKelola ?? true;
+    $sudutPandang = $sudutPandang ?? 'guru';
+    $kelasUtama = $sudutPandang === 'kelas';
     $hariTerpilih = in_array($hariAwal, $hariAktif, true) ? $hariAwal : ($hariIni && in_array($hariIni, $hariAktif, true) ? $hariIni : ($hariAktif[0] ?? 'Senin'));
     $namaJurusanPenuh = [
         'RPL' => 'Rekayasa Perangkat Lunak',
@@ -17,7 +19,7 @@
             <div class="flex flex-wrap gap-1.5">
                 @foreach ($hariAktif as $namaHari)
                     <button type="button"
-                            class="jg-btn jg-btn-outline min-h-9 px-3! text-xs!"
+                            class="jg-btn jg-btn-outline min-h-9 px-3! text-xs! {{ ($mode ?? 'guru') === 'admin' ? 'jg-hari-tab-admin' : 'jg-hari-tab-guru' }}"
                             data-day-tab="{{ $namaHari }}"
                             aria-pressed="{{ $namaHari === $hariTerpilih ? 'true' : 'false' }}">
                         {{ $namaHari }}
@@ -58,12 +60,19 @@
                                         <div class="rounded-[14px] border border-[var(--jg-line)] bg-[var(--surface)] p-3">
                                             <div class="flex flex-wrap items-start justify-between gap-2">
                                                 <div class="min-w-0">
-                                                    <p class="text-xs font-bold jg-title">
-                                                        {{ $itemHari['kelas'] }} · {{ $namaLengkap !== '' ? $namaLengkap : 'Semua Jurusan' }}
-                                                    </p>
-                                                    <p class="mt-0.5 text-xs jg-muted">
-                                                        {{ $itemHari['mapel'] }} · {{ $itemHari['ruang'] !== '' ? $itemHari['ruang'] : 'Ruang —' }}
-                                                    </p>
+                                                    @if ($kelasUtama)
+                                                        <p class="text-xs font-bold jg-title">{{ $itemHari['mapel'] }}</p>
+                                                        <p class="mt-0.5 text-xs jg-muted">
+                                                            {{ $itemHari['guru'] }} · {{ $itemHari['ruang'] !== '' ? $itemHari['ruang'] : 'Ruang —' }}
+                                                        </p>
+                                                    @else
+                                                        <p class="text-xs font-bold jg-title">
+                                                            {{ $itemHari['kelas'] }} · {{ $namaLengkap !== '' ? $namaLengkap : 'Semua Jurusan' }}
+                                                        </p>
+                                                        <p class="mt-0.5 text-xs jg-muted">
+                                                            {{ $itemHari['mapel'] }} · {{ $itemHari['ruang'] !== '' ? $itemHari['ruang'] : 'Ruang —' }}
+                                                        </p>
+                                                    @endif
                                                 </div>
                                                 <div class="flex shrink-0 items-center gap-1.5">
                                                     @if ($itemHari['perlu_disesuaikan'] || ($itemHari['di_luar_sesi'] ?? false))

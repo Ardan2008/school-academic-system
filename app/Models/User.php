@@ -6,6 +6,7 @@ use App\Support\LoginIdentifier;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
@@ -150,6 +151,11 @@ class User extends Authenticatable implements JWTSubject
     public function activityLogs()
     {
         return $this->hasMany(ActivityLog::class);
+    }
+
+    public function penugasanMengajar(): HasMany
+    {
+        return $this->hasMany(PenugasanMengajar::class, 'guru_id');
     }
 
     /**

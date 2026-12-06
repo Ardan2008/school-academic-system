@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Siswa;
 
 use App\Http\Controllers\Concerns\MelayaniFileMateri;
+use App\Http\Controllers\Concerns\MelayaniLampiranPengumpulan;
 use App\Http\Controllers\Controller;
 use App\Models\JadwalPelajaran;
+use App\Models\LampiranPengumpulanTugas;
 use App\Models\Materi;
 use App\Models\Nilai;
 use App\Models\PengumpulanTugas;
@@ -14,6 +16,7 @@ use App\Services\InfoSiswa;
 use App\Services\JamBelajar;
 use App\Services\StatistikNilai;
 use App\Support\PerbandinganData;
+use App\Support\FilePengumpulan;
 use App\Support\Periode;
 use App\Support\Waktu;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -21,9 +24,15 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Throwable;
 
 /**
  * Halaman akademik siswa: Jadwal Pelajaran, Tugas & Materi, Rapor, dan Riwayat
@@ -36,6 +45,7 @@ use Illuminate\View\View;
 class AkademikController extends Controller
 {
     use MelayaniFileMateri;
+    use MelayaniLampiranPengumpulan;
 
     public function __construct(
         private readonly StatistikNilai $statistik,
@@ -53,8 +63,8 @@ class AkademikController extends Controller
         $hariDipilih = trim((string) $request->query('hari', ''));
         $hariDipilih = in_array($hariDipilih, $hariAktif, true) ? $hariDipilih : null;
 
-        // Ringkasan & daftar hari selalu dari sepekan penuh, supaya kartu statistik
-        // dan chip filter tidak ikut berubah saat satu hari sedang disaring.
+        // Ringkasan jumlah & daftar hari selalu dari sepekan penuh; khusus jam
+        // belajar mengikuti hari yang sedang disaring.
         $semuaJadwalMentah = $this->infoSiswa->jadwalMingguan($siswa);
         $jadwalNonaktif = $semuaJadwalMentah->filter(
             fn ($items, string $namaHari) => ! in_array($namaHari, $hariAktif, true)
@@ -82,7 +92,8 @@ class AkademikController extends Controller
                 'total_jam' => $semuaBaris->count(),
                 'total_mapel' => $semuaBaris->pluck('mata_pelajaran_id')->filter()->unique()->count(),
                 'hari_aktif' => $semuaJadwal->count(),
-                'jam_belajar' => $konfigurasiJam->jamMasukLabel().'–'.$konfigurasiJam->jamSelesaiLabel(),
+                'jam_belajar' => $this->jamBelajar->labelRentang($hariDipilih, $konfigurasiJam),
+                'keterangan_jam_belajar' => $this->jamBelajar->keteranganRentang($hariDipilih, $konfigurasiJam),
             ],
         ]);
     }
@@ -133,16 +144,54 @@ class AkademikController extends Controller
             ->filter(fn (Tugas $tugas): bool => ($statusTugas[$tugas->id]['kode'] ?? '') === $kode)
             ->count();
 
+        $perHalaman = 8;
+
+        $tugasTampil = $status !== null
+            ? $semuaTugas->filter(fn (Tugas $tugas): bool => $statusTugas[$tugas->id]['kode'] === $status)->values()
+            : $semuaTugas;
+
+        $halamanTugas = max(1, min(
+            (int) $request->query('tugas_page', 1),
+            max(1, (int) ceil($tugasTampil->count() / $perHalaman))
+        ));
+
+        $tugasPaginator = new LengthAwarePaginator(
+            $tugasTampil->forPage($halamanTugas, $perHalaman)->values(),
+            $tugasTampil->count(),
+            $perHalaman,
+            $halamanTugas,
+            [
+                'path' => route('dashboard.siswa.tugas-materi.index'),
+                'pageName' => 'tugas_page',
+                'query' => $request->query(),
+            ]
+        );
+
+        $halamanMateri = max(1, min(
+            (int) $request->query('materi_page', 1),
+            max(1, (int) ceil($semuaMateri->count() / $perHalaman))
+        ));
+
+        $materiPaginator = new LengthAwarePaginator(
+            $semuaMateri->forPage($halamanMateri, $perHalaman)->values(),
+            $semuaMateri->count(),
+            $perHalaman,
+            $halamanMateri,
+            [
+                'path' => route('dashboard.siswa.tugas-materi.index'),
+                'pageName' => 'materi_page',
+                'query' => $request->query(),
+            ]
+        );
+
         return view('dashboard.siswa.tugas-materi.index', [
             'siswa' => $siswa,
             'tab' => $tab,
             'status' => $status,
             'q' => $q,
-            'tugas' => $status !== null
-                ? $semuaTugas->filter(fn (Tugas $tugas): bool => $statusTugas[$tugas->id]['kode'] === $status)->values()
-                : $semuaTugas,
+            'tugas' => $tugasPaginator,
             'statusTugas' => $statusTugas,
-            'materi' => $semuaMateri,
+            'materi' => $materiPaginator,
             'ringkasan' => [
                 'total_tugas' => $semuaTugas->count(),
                 'dikumpulkan' => $hitungStatus('dikumpulkan'),
@@ -161,7 +210,7 @@ class AkademikController extends Controller
         $tugas->load([
             'mataPelajaran',
             'guru',
-            'pengumpulan' => fn ($query) => $query->where('user_id', $siswa->id),
+            'pengumpulan' => fn ($query) => $query->where('user_id', $siswa->id)->with('lampiran'),
         ]);
 
         $pengumpulan = $tugas->pengumpulan->first();
@@ -189,6 +238,12 @@ class AkademikController extends Controller
                     ? Waktu::tanggalJam($pengumpulan->dikumpulkan_at)
                     : null,
                 'jawaban' => $pengumpulan?->jawaban,
+                'lampiran_pengumpulan' => $pengumpulan?->lampiran->map(fn (LampiranPengumpulanTugas $lampiran) => [
+                    'id' => $lampiran->id,
+                    'nama' => $lampiran->nama_file,
+                    'format' => strtoupper($lampiran->ekstensi),
+                    'ukuran' => $lampiran->ukuran,
+                ])->values() ?? [],
                 'nilai' => $pengumpulan?->nilai !== null
                     ? rtrim(rtrim(number_format((float) $pengumpulan->nilai, 2, ',', '.'), '0'), ',')
                     : null,
@@ -271,37 +326,138 @@ class AkademikController extends Controller
         return $this->responseFileTugas($tugas, true);
     }
 
+    public function previewLampiranPengumpulan(Request $request, Tugas $tugas, LampiranPengumpulanTugas $lampiran)
+    {
+        $siswa = $this->siswa($request);
+        $this->pastikanTugasUntukSiswa($tugas, $siswa);
+        $pengumpulan = PengumpulanTugas::query()
+            ->where('tugas_id', $tugas->id)
+            ->where('user_id', $siswa->id)
+            ->firstOrFail();
+        abort_unless((int) $lampiran->pengumpulan_tugas_id === (int) $pengumpulan->id, 404);
+
+        return $this->responseLampiranPengumpulan($lampiran, false);
+    }
+
+    public function unduhLampiranPengumpulan(Request $request, Tugas $tugas, LampiranPengumpulanTugas $lampiran)
+    {
+        $siswa = $this->siswa($request);
+        $this->pastikanTugasUntukSiswa($tugas, $siswa);
+        $pengumpulan = PengumpulanTugas::query()
+            ->where('tugas_id', $tugas->id)
+            ->where('user_id', $siswa->id)
+            ->firstOrFail();
+        abort_unless((int) $lampiran->pengumpulan_tugas_id === (int) $pengumpulan->id, 404);
+
+        return $this->responseLampiranPengumpulan($lampiran, true);
+    }
+
     public function kumpulkanTugas(Request $request, Tugas $tugas): RedirectResponse
     {
         $siswa = $this->siswa($request);
         $this->pastikanTugasUntukSiswa($tugas, $siswa);
 
         $data = $request->validate([
-            'jawaban' => ['required', 'string', 'max:5000'],
+            'jawaban' => ['nullable', 'string', 'max:5000'],
+            'lampiran' => FilePengumpulan::aturan(),
+            'lampiran.*' => FilePengumpulan::aturanFile(),
+            'hapus_lampiran' => ['sometimes', 'array'],
+            'hapus_lampiran.*' => ['integer', 'distinct'],
         ], [
-            'jawaban.required' => 'Jawaban atau catatan pengumpulan wajib diisi.',
             'jawaban.max' => 'Jawaban atau catatan pengumpulan maksimal 5000 karakter.',
-        ]);
+        ] + FilePengumpulan::pesanValidasi());
 
-        $jawaban = trim($data['jawaban']);
+        $jawaban = trim((string) ($data['jawaban'] ?? ''));
         $pengumpulan = PengumpulanTugas::query()
             ->where('tugas_id', $tugas->id)
             ->where('user_id', $siswa->id)
-            ->first(['jawaban']);
+            ->with('lampiran')
+            ->first();
+        $lampiranLama = $pengumpulan?->lampiran ?? collect();
+        $hapusIds = collect($data['hapus_lampiran'] ?? [])->map(fn ($id) => (int) $id)->unique()->values();
+        $lampiranDihapus = $lampiranLama->whereIn('id', $hapusIds)->values();
+        abort_if($hapusIds->diff($lampiranDihapus->pluck('id'))->isNotEmpty(), 404);
 
-        if ($pengumpulan === null || ! PerbandinganData::sama($pengumpulan->jawaban, $jawaban)) {
-            PengumpulanTugas::updateOrCreate(
-                ['tugas_id' => $tugas->id, 'user_id' => $siswa->id],
-                [
-                    'dikumpulkan_at' => now(),
-                    'jawaban' => $jawaban,
-                ]
-            );
+        /** @var array<int, UploadedFile> $fileBaru */
+        $unggahan = $request->file('lampiran', []);
+        $fileBaru = array_values(array_filter(is_array($unggahan) ? $unggahan : []));
+        $jumlahAktif = $lampiranLama->count() - $lampiranDihapus->count() + count($fileBaru);
+
+        if ($jumlahAktif > FilePengumpulan::MAX_FILE) {
+            throw ValidationException::withMessages(['lampiran' => 'Maksimal 5 file dapat disimpan dalam satu pengumpulan.']);
         }
+
+        if ($jawaban === '' && $jumlahAktif === 0) {
+            throw ValidationException::withMessages(['jawaban' => 'Isi catatan atau lampirkan minimal satu file.']);
+        }
+
+        if ($pengumpulan !== null && $fileBaru === [] && $lampiranDihapus->isEmpty()
+            && PerbandinganData::sama($pengumpulan->jawaban, $jawaban)) {
+            return redirect()
+                ->route('dashboard.siswa.tugas-materi.index', ['tab' => 'tugas'])
+                ->with('success', 'Tugas berhasil dikumpulkan.');
+        }
+
+        $pathBaru = [];
+        $pathDihapus = $lampiranDihapus->pluck('file_path')->all();
+
+        try {
+            foreach ($fileBaru as $file) {
+                $path = $this->simpanLampiranPengumpulan($file);
+                $pathBaru[] = [
+                    'file' => $file,
+                    'path' => $path,
+                ];
+            }
+
+            DB::transaction(function () use ($tugas, $siswa, $pengumpulan, $jawaban, $lampiranDihapus, $pathBaru): void {
+                $record = $pengumpulan ?? new PengumpulanTugas([
+                    'tugas_id' => $tugas->id,
+                    'user_id' => $siswa->id,
+                ]);
+                $record->dikumpulkan_at = now();
+                $record->jawaban = $jawaban !== '' ? $jawaban : null;
+                $record->save();
+
+                if ($lampiranDihapus->isNotEmpty()) {
+                    $record->lampiran()->whereIn('id', $lampiranDihapus->pluck('id'))->delete();
+                }
+
+                foreach ($pathBaru as $item) {
+                    /** @var UploadedFile $file */
+                    $file = $item['file'];
+                    $record->lampiran()->create([
+                        'file_path' => $item['path'],
+                        'nama_file' => FilePengumpulan::namaAman($file->getClientOriginalName()),
+                        'mime_type' => FilePengumpulan::mime($file),
+                        'ekstensi' => FilePengumpulan::ekstensi($file),
+                        'ukuran_bytes' => $file->getSize(),
+                    ]);
+                }
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('local')->delete(array_column($pathBaru, 'path'));
+            throw $exception;
+        }
+
+        Storage::disk('local')->delete($pathDihapus);
 
         return redirect()
             ->route('dashboard.siswa.tugas-materi.index', ['tab' => 'tugas'])
             ->with('success', 'Tugas berhasil dikumpulkan.');
+    }
+
+    private function simpanLampiranPengumpulan(UploadedFile $file): string
+    {
+        $direktori = 'pengumpulan/'.date('Y').'/'.date('m');
+        $nama = FilePengumpulan::namaAcak(FilePengumpulan::ekstensi($file));
+        $path = Storage::disk('local')->putFileAs($direktori, $file, $nama);
+
+        if ($path === false) {
+            throw new \RuntimeException('Gagal menyimpan lampiran pengumpulan.');
+        }
+
+        return $path;
     }
 
     public function rapor(Request $request): View

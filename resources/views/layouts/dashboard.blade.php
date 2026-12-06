@@ -243,13 +243,14 @@
             data-modal-panel
             role="dialog"
             aria-modal="true"
+            aria-labelledby="logout-modal-title"
             class="logout-modal-panel relative z-10 w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl sm:p-6"
         >
             <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
                 <x-lucide-log-out class="h-5 w-5" />
             </div>
 
-            <h3 class="text-base font-semibold text-slate-900">Yakin ingin keluar?</h3>
+            <h3 id="logout-modal-title" class="text-base font-semibold text-slate-900">Yakin ingin keluar?</h3>
             <p class="mt-1.5 text-sm text-slate-500">
                 Anda akan diminta login kembali untuk mengakses dashboard.
             </p>
@@ -265,7 +266,7 @@
                            focus-visible:outline-offset-2 focus-visible:outline-slate-400
                            sm:py-2.5"
                 >
-                    Tidak
+                    Batal
                 </button>
                 <button
                     type="button"
@@ -275,13 +276,13 @@
                            text-white transition hover:bg-red-700
                            focus-visible:outline-2
                            focus-visible:outline-offset-2 focus-visible:outline-red-700
-                           sm:py-2.5"
+                           disabled:cursor-not-allowed disabled:opacity-60 sm:py-2.5"
                 >
-                    Ya, Keluar
+                    <span data-logout-yes-label>Ya, Keluar</span>
                 </button>
             </div>
-            <p class="mt-3 text-center text-[11px] text-slate-400">
-                Gunakan <kbd class="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500">←</kbd><kbd class="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500">→</kbd> untuk memilih, <kbd class="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500">Enter</kbd> untuk konfirmasi.
+            <p class="mt-3 hidden text-center text-[11px] text-slate-400 sm:block">
+                Gunakan <kbd class="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500">&larr;</kbd><kbd class="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500">&rarr;</kbd> untuk memilih, <kbd class="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500">Enter</kbd> untuk konfirmasi.
             </p>
         </div>
     </div>
@@ -629,17 +630,27 @@
 
             const noBtn  = logoutModal.querySelector('[data-logout-no]');
             const yesBtn = logoutModal.querySelector('[data-logout-yes]');
+            const yesLabel = logoutModal.querySelector('[data-logout-yes-label]');
             const navBtns = [noBtn, yesBtn];
-            let navIndex = 1;
+            let navIndex = 0;
+            let submitting = false;
+
+            const setSubmitting = (value) => {
+                submitting = value;
+                [noBtn, yesBtn].forEach((btn) => { btn.disabled = value; });
+                if (yesLabel) yesLabel.textContent = value ? 'Memproses...' : 'Ya, Keluar';
+            };
 
             const openModal = () => {
+                if (submitting) return;
                 logoutModal.removeAttribute('inert');
                 logoutModal.setAttribute('aria-hidden', 'false');
                 requestAnimationFrame(() => { logoutModal.dataset.open = 'true'; });
-                setNavIndex(1);
+                setNavIndex(0);
             };
 
             const closeModal = () => {
+                if (submitting) return;
                 logoutModal.dataset.open = 'false';
                 logoutModal.setAttribute('aria-hidden', 'true');
                 const finish = () => logoutModal.setAttribute('inert', '');
@@ -692,7 +703,13 @@
             logoutModal.querySelector('[data-modal-backdrop]').addEventListener('click', closeModal);
 
             yesBtn.addEventListener('click', () => {
-                closeModal();
+                if (submitting) return;
+                setSubmitting(true);
+                logoutModal.dataset.open = 'false';
+                logoutModal.setAttribute('aria-hidden', 'true');
+                const finish = () => logoutModal.setAttribute('inert', '');
+                logoutModal.addEventListener('transitionend', finish, { once: true });
+                setTimeout(finish, 400);
                 if (window.saskansaLoading?.show) {
                     window.saskansaLoading.show('Sedang keluar dari akun...');
                 } else {
@@ -707,7 +724,7 @@
                 }
                 setTimeout(() => {
                     activeLogoutForm.submit();
-                }, 350);
+                }, 200);
             });
         });
     </script>

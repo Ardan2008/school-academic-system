@@ -13,6 +13,7 @@ use App\Support\Credentials;
 use App\Support\Kelas;
 use App\Support\PasswordPolicy;
 use App\Support\PerbandinganData;
+use App\Support\ServerPagination;
 use App\Support\StrukturKelas;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,18 +24,25 @@ use Illuminate\Validation\Rule;
 
 class SiswaController extends Controller
 {
-    public function index()
-    {
-        $siswa = $this->query()->get()->map(fn (User $user) => $this->row($user));
+    use ServerPagination;
 
-        $count = fn (string $status) => $siswa->where('status', $status)->count();
+    public function index(Request $request)
+    {
+        $filter = $this->validatedFilter($request);
+        $paginator = $this->paginateServer($this->queryFilteredBuilder($filter), $request, 10);
+        $siswa = $paginator->getCollection()->map(fn (User $user) => $this->row($user));
+
+        // Statistik & struktur filter tetap global, dihitung dari query ringan
+        // terpisah, bukan dari sepuluh baris yang sedang tampil.
+        $global = User::query()->where('role', 'siswa');
+        $count = fn (string $status) => (clone $global)->where('status', $status)->count();
 
         return view('dashboard.admin.data-siswa.index', [
             'stats' => [
                 [
                     'key' => 'total',
                     'label' => 'Total Siswa',
-                    'value' => $siswa->count(),
+                    'value' => (clone $global)->count(),
                     'icon' => 'lucide-users',
                 ],
                 [
@@ -56,6 +64,9 @@ class SiswaController extends Controller
                     'icon' => 'lucide-graduation-cap',
                 ],
             ],
+            'siswa' => $siswa,
+            'paginator' => $paginator,
+            'filters' => $filter,
             'siswaData' => [
                 'siswa' => $siswa->values(),
                 'statuses' => User::STATUSES,
@@ -77,7 +88,7 @@ class SiswaController extends Controller
                 // kelas yang benar-benar dipakai siswa. Kelas yang sudah
                 // terdaftar di Data Kelas ikut serta walau belum ada siswanya.
                 'struktur_kelas' => StrukturKelas::dariSiswa(
-                    $siswa,
+                    (clone $global)->get(['jurusan', 'kelas']),
                     KelasRombel::query()->get(['jurusan', 'kelas'])
                 ),
             ],
@@ -303,9 +314,53 @@ class SiswaController extends Controller
     }
 
     /**
+     * Filter tabel dijalankan di SQL sebelum pagination. Aturannya sengaja
+     * identik dengan queryFiltered() yang dipakai export.
+     */
+    protected function queryFilteredBuilder(array $filter)
+    {
+        $query = $this->query();
+        $q = trim($filter['q']);
+
+        if ($filter['status'] !== null) {
+            $query->where('status', $filter['status']);
+        }
+
+        if ($filter['jurusan'] !== null) {
+            $query->where('jurusan', $filter['jurusan']);
+        }
+
+        if ($filter['tingkat'] !== null) {
+            $tingkat = $filter['tingkat'];
+
+            $query->where(function ($builder) use ($tingkat) {
+                $builder->where('kelas', $tingkat)
+                    ->orWhere('kelas', 'like', "{$tingkat}-%");
+            });
+        }
+
+        // Rombel hanya menyaring kelas sungguhan. Untuk tingkat berkelas
+        // tunggal, filter tingkat di atas yang sudah mencakup semua rombelnya.
+        if ($filter['rombel'] !== null && $filter['rombel_match'] === 'kelas') {
+            $query->where('kelas', Kelas::normalize($filter['rombel']));
+        }
+
+        if ($q !== '') {
+            $like = "%{$q}%";
+
+            $query->where(function ($builder) use ($like) {
+                $builder->where('name', 'like', $like)
+                    ->orWhere('nis', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+            });
+        }
+
+        return $query;
+    }
+
+    /**
      * Baca parameter filter dari request dan buang yang tidak dikenal, supaya
-     * query yang dipakai export sama persis dengan yang dipakai filter di
-     * browser (lihat fungsi filtered() di view Data Siswa).
+     * query yang dipakai export sama persis dengan yang dipakai tabel.
      *
      * @return array{q: string, status: string|null, jurusan: string|null, tingkat: string|null, rombel: string|null, rombel_match: string|null}
      */
@@ -327,12 +382,11 @@ class SiswaController extends Controller
     }
 
     /**
-     * Siswa yang lolos filter, sama seperti yang tampil di tabel.
+     * Siswa yang lolos filter untuk export, sama seperti yang tampil di tabel.
      *
-     * Disaring di PHP, bukan di SQL, supaya hasilnya identik dengan filter di
-     * browser. tingkat dan rombel bergantung pada kelas yang sudah dirapikan,
-     * dan halaman ini memang sudah mengirim semua siswa ke browser, jadi
-     * tidak ada biaya tambahan yang berarti.
+     * Versi ini disaring di PHP supaya export memakai satu jalur dengan helper
+     * lama. Halaman tabel memakai queryFilteredBuilder() agar penyaringan
+     * terjadi di SQL sebelum pagination.
      *
      * @param  array{q: string, status: string|null, jurusan: string|null, tingkat: string|null, rombel: string|null, rombel_match: string|null}  $filter
      * @return Collection<int, User>

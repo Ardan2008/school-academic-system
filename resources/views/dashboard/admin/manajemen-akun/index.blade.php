@@ -172,6 +172,45 @@
             cursor: progress;
         }
 
+        .akun-filter select,
+        .akun-filter input[type="search"],
+        .akun-filter .ks-trigger {
+            height: 2.5rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 0.5rem;
+            background-color: #fff;
+            font-size: 0.875rem;
+            transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+        }
+
+        .akun-filter .ks-trigger {
+            min-height: 0;
+            padding: 0 2.25rem 0 0.75rem;
+        }
+
+        .akun-filter select:hover:not(:disabled),
+        .akun-filter input[type="search"]:hover,
+        .akun-filter .ks-trigger:hover:not(:disabled) {
+            border-color: var(--color-primary-50);
+            background-color: #f8fbff;
+        }
+
+        .akun-filter select:focus,
+        .akun-filter input[type="search"]:focus,
+        .akun-filter .ks-trigger:focus-visible {
+            border-color: var(--color-primary-60);
+            box-shadow: 0 0 0 2px rgb(37 99 235 / .2);
+            outline: none;
+        }
+
+        @media (min-width: 640px) {
+            .akun-filter select,
+            .akun-filter input[type="search"],
+            .akun-filter .ks-trigger {
+                height: 2.25rem;
+            }
+        }
+
         @media (prefers-reduced-motion: reduce) {
             .tpl-modal, .tpl-backdrop, .tpl-panel, .tpl-card,
             .tpl-card .tpl-card-indicator {
@@ -221,54 +260,62 @@
         </div>
 
         {{-- Filter --}}
-        <div class="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm lg:flex-row lg:items-center">
-            <div class="relative flex-1">
+        <div class="akun-filter mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:grid-cols-6 lg:grid-cols-12 lg:items-end">
+            <div class="relative sm:col-span-6 sm:row-start-1 lg:col-span-8 lg:col-start-1 lg:row-start-1">
                 <x-lucide-search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input type="search" id="akun-search" placeholder="Cari nama atau email..." autocomplete="off"
-                       class="h-10 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-10 text-base text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20 sm:h-9 sm:text-sm [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none">
+                       class="w-full pl-10 pr-10 text-base text-slate-800 placeholder:text-slate-400 sm:text-sm [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none">
                 <button type="button" id="akun-search-clear" aria-label="Bersihkan pencarian"
                         class="absolute right-1.5 top-1/2 hidden -translate-y-1/2 items-center justify-center rounded-lg p-1.5 text-slate-400 transition-all duration-200 ease-out hover:bg-slate-400/15 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-blue-500 active:scale-90">
                     <x-lucide-x class="h-4 w-4" />
                 </button>
             </div>
 
-            <div class="grid grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:items-center">
-                <select id="akun-filter-role"
-                        class="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20 sm:h-9">
+            <div class="min-w-0 sm:col-span-2 sm:col-start-1 sm:row-start-2 lg:col-span-3 lg:col-start-1 lg:row-start-2">
+                <select id="akun-filter-role" class="w-full min-w-0 px-3 text-slate-700">
                     <option value="">Semua Peran</option>
                     <option value="guru" @selected(($filters['role'] ?? '') === 'guru')>Guru</option>
                     <option value="siswa" @selected(($filters['role'] ?? '') === 'siswa')>Siswa</option>
                     <option value="admin" @selected(($filters['role'] ?? '') === 'admin')>Admin</option>
                 </select>
+            </div>
 
-                <select id="akun-filter-jurusan"
-                        class="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20 sm:h-9">
+            <div class="min-w-0 sm:col-span-2 sm:col-start-3 sm:row-start-2 lg:col-span-3 lg:col-start-4 lg:row-start-2">
+                <select id="akun-filter-jurusan" class="w-full min-w-0 px-3 text-slate-700">
                     <option value="">Semua Jurusan</option>
                     @foreach ($jurusanOptions as $jurusan)
                         <option value="{{ $jurusan }}" @selected(($filters['jurusan'] ?? '') === $jurusan)>{{ $jurusan }}</option>
                     @endforeach
                 </select>
+            </div>
 
+            <div class="min-w-0 sm:col-span-3 sm:col-start-1 sm:row-start-3 lg:col-span-3 lg:col-start-7 lg:row-start-2">
                 <select id="akun-filter-tingkat" data-kaskade-tingkat
-                        class="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 sm:h-9">
+                        class="w-full min-w-0 px-3 text-slate-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">
                     <option value="">Semua Tingkat</option>
                     @foreach ($tingkatOptions as $tingkat)
                         <option value="{{ $tingkat }}" @selected(($filters['tingkat'] ?? '') === $tingkat)>{{ $tingkat }}</option>
                     @endforeach
                 </select>
+            </div>
 
-                <select id="akun-filter-kelas" data-kaskade-kelas
-                        class="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 sm:h-9">
-                    <option value="">Semua Kelas</option>
-                    @foreach ($kelasOptions as $kelas)
-                        <option value="{{ $kelas }}" @selected(($filters['kelas'] ?? '') === $kelas)>{{ $kelas }}</option>
-                    @endforeach
-                </select>
+            <div class="min-w-0 sm:col-span-3 sm:col-start-4 sm:row-start-3 lg:col-span-3 lg:col-start-10 lg:row-start-2">
+                <label class="sr-only" for="akun-filter-kelas-trigger">Kelas</label>
+                <x-ui.kelas-selector id="akun-filter-kelas"
+                                     title=""
+                                     placeholder="Semua Kelas"
+                                     wrapper-class="w-full"
+                                     select-class="w-full"
+                                     :options="$kelasOptions"
+                                     :selected="$filters['kelas'] ?? ''"
+                                     :select-attributes="['data-kaskade-kelas' => '1']" />
+            </div>
 
+            <div class="sm:col-span-2 sm:col-start-5 sm:row-start-2 lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:justify-self-end">
                 <button type="button" id="akun-filter-reset"
                         title="Reset filter"
-                        class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 active:scale-[.98] sm:h-9">
-                    <x-lucide-rotate-ccw class="h-4 w-4" />
+                        class="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors duration-200 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-200 sm:w-auto">
+                    <x-lucide-rotate-ccw class="h-4 w-4 text-slate-500" />
                     <span>Reset</span>
                 </button>
             </div>
@@ -378,6 +425,9 @@
                                         @break
                                     @case('jurusan')
                                         <x-lucide-layers class="h-5 w-5" />
+                                        @break
+                                    @case('ruangan')
+                                        <x-lucide-door-open class="h-5 w-5" />
                                         @break
                                     @default
                                         <x-lucide-book-open class="h-5 w-5" />
@@ -586,7 +636,7 @@
         const ACTIVE = 'bg-primary-60 font-semibold text-white';
         const IDLE   = 'hover:bg-slate-100 text-slate-600';
 
-        const ICON_RESET = '<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
+        const ICON_RESET = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
         const ICON_INFO  = '<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>';
 
         const roleBadge = (role) => ({
@@ -605,8 +655,10 @@
             }
 
             return `<button type="button" data-reset-password="${u.id}" data-name="${esc(u.name)}"
-                        class="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-primary-60 transition hover:bg-blue-50 active:scale-95">
-                        ${ICON_RESET}<span>Reset</span>
+                        title="Reset Password"
+                        aria-label="Reset Password"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-primary-60 bg-transparent text-primary-60 transition-colors duration-200 hover:bg-primary-60/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-60/30 active:scale-95">
+                        ${ICON_RESET}
                     </button>`;
         };
 
@@ -936,135 +988,235 @@
         // ===== Import =====
         const importFile = document.getElementById('import-file');
         if (importFile) {
-            const escapeHtml = (teks) => String(teks).replace(/[&<>"']/g, (karakter) => ({
+            const escapeHtml = (teks) => String(teks).replace(/[&<>\"']/g, (karakter) => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
             })[karakter]);
 
+            const inspectUrl = @json(route('dashboard.admin.manajemen-akun.import.inspect'));
+            const importUrl = @json(route('dashboard.admin.manajemen-akun.import'));
+            let importState = { file: null, inspection: null, busy: false };
+
+            const importModal = document.createElement('div');
+            importModal.id = 'akun-import-preview-modal';
+            importModal.className = 'fixed inset-0 z-[80] hidden items-end justify-center p-0 sm:items-center sm:p-4 lg:left-64';
+            importModal.innerHTML = `
+              <div class="absolute inset-0 bg-slate-900/45" data-import-close></div>
+              <div class="relative z-10 flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-h-[88dvh] sm:rounded-2xl">
+                <header class="flex items-start gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+                  <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-primary-60"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg></div>
+                  <div class="min-w-0 flex-1"><h3 class="text-lg font-bold text-primary-70">Hasil Pemeriksaan Import</h3><p class="mt-1 text-xs text-slate-500 sm:text-sm" data-import-file-info></p></div>
+                  <button type="button" data-import-close class="-mr-1 -mt-1 rounded-lg p-1.5 text-primary-60 hover:bg-blue-50"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                </header>
+                <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+                  <div class="grid gap-2 sm:grid-cols-4" data-import-summary></div>
+                  <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-xs font-medium text-slate-500 sm:text-sm" data-import-selected-count></p>
+                    <div class="flex gap-2">
+                      <button type="button" data-import-select-all class="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-primary-60 hover:bg-blue-50">Pilih Semua</button>
+                      <button type="button" data-import-clear-all class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Batalkan Semua Pilihan</button>
+                    </div>
+                  </div>
+                  <div class="mt-3 space-y-2.5" data-import-worksheets></div>
+                </div>
+                <footer class="flex shrink-0 flex-col gap-3 border-t border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                  <p class="text-xs text-slate-400">Hanya worksheet yang dipilih yang akan diproses.</p>
+                  <div class="flex flex-col-reverse gap-2 sm:flex-row">
+                    <button type="button" data-import-change class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-600 hover:bg-slate-50">Ganti File</button>
+                    <button type="button" data-import-cancel class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-600 hover:bg-slate-50">Batalkan</button>
+                    <button type="button" data-import-submit class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary-60 px-5 text-sm font-semibold text-white shadow-md shadow-primary-60/25 hover:bg-primary-70 disabled:cursor-not-allowed disabled:opacity-50">Mulai Import</button>
+                  </div>
+                </footer>
+              </div>`;
+            document.body.appendChild(importModal);
+
+            const q = (sel) => importModal.querySelector(sel);
+            const qa = (sel) => Array.from(importModal.querySelectorAll(sel));
+            const summaryEl = q('[data-import-summary]');
+            const worksheetsEl = q('[data-import-worksheets]');
+            const selectedCountEl = q('[data-import-selected-count]');
+            const fileInfoEl = q('[data-import-file-info]');
+            const submitBtn = q('[data-import-submit]');
+
+            const closeImportModal = () => { if (importState.busy) return; importModal.classList.add('hidden'); importModal.classList.remove('flex'); document.body.style.overflow = ''; };
+            const openImportModal = () => { importModal.classList.remove('hidden'); importModal.classList.add('flex'); document.body.style.overflow = 'hidden'; };
+            q('[data-import-cancel]').addEventListener('click', closeImportModal);
+            qa('[data-import-close]').forEach((el) => el.addEventListener('click', closeImportModal));
+            q('[data-import-change]').addEventListener('click', () => { if (!importState.busy) { closeImportModal(); importFile.click(); } });
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !importModal.classList.contains('hidden')) closeImportModal(); });
+
+            const statusBadge = (ws) => {
+                if (ws.status === 'panduan') return '<span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">Panduan</span>';
+                if ((ws.error_count || 0) > 0) return '<span class="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600">Bermasalah</span>';
+                if (Number(ws.row_count || 0) === 0) return '<span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">Tidak Ada Data</span>';
+                return '<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">Siap Import</span>';
+            };
+            const isSelectableWorksheet = (ws) => ws.processable === true && ws.status !== 'panduan' && Number(ws.row_count || 0) > 0;
+            const getSelectedWorksheetNames = () => qa('[data-import-ws-check]:checked').map((c) => c.value);
+
+            const syncImportModal = () => {
+                const checkboxes = qa('[data-import-ws-check]');
+                const selected = checkboxes.filter((c) => c.checked);
+                const processable = checkboxes.filter((c) => !c.disabled);
+                const selectedWs = (importState.inspection?.worksheets || []).filter((ws) => selected.some((c) => c.value === ws.name));
+                const hasInvalidSelected = selectedWs.some((ws) => (ws.error_count || 0) > 0 || !ws.processable);
+                selectedCountEl.textContent = `${selected.length} dari ${processable.length} worksheet dipilih`;
+                submitBtn.disabled = importState.busy || selected.length === 0 || hasInvalidSelected;
+                submitBtn.title = hasInvalidSelected ? 'Perbaiki data bermasalah sebelum import.' : (selected.length === 0 ? 'Pilih minimal satu worksheet.' : '');
+                const totalRows = selectedWs.reduce((a, ws) => a + Number(ws.row_count || 0), 0);
+                const old = q('[data-import-selected-summary]'); if (old) old.remove();
+                summaryEl.insertAdjacentHTML('beforeend', `<div data-import-selected-summary class="rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2"><div class="text-[11px] text-blue-700">Baris Dipilih</div><div class="text-lg font-bold text-blue-800">${totalRows}</div></div>`);
+            };
+
+            const renderInspection = (data) => {
+                importState.inspection = data;
+                fileInfoEl.textContent = `${data.file_name || 'File Excel'} • ${data.worksheets.length} worksheet ditemukan`;
+                summaryEl.innerHTML = `
+                  <div class="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"><div class="text-[11px] text-slate-500">Worksheet</div><div class="text-lg font-bold text-slate-800">${data.worksheets.length}</div></div>
+                  <div class="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"><div class="text-[11px] text-slate-500">Total Baris</div><div class="text-lg font-bold text-slate-800">${data.total_rows}</div></div>
+                  <div class="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2"><div class="text-[11px] text-emerald-700">Data Valid</div><div class="text-lg font-bold text-emerald-700">${data.valid_rows}</div></div>
+                  <div class="rounded-xl border border-red-100 bg-red-50/60 px-3 py-2"><div class="text-[11px] text-red-700">Bermasalah</div><div class="text-lg font-bold text-red-700">${data.error_rows}</div></div>`;
+                worksheetsEl.innerHTML = (data.worksheets || []).map((ws) => {
+                    const selectable = isSelectableWorksheet(ws);
+                    const checked = selectable && !!ws.selected_default;
+                    const errors = Array.isArray(ws.errors) ? ws.errors.slice(0, 5) : [];
+                    const isi = `
+                        <div class="min-w-0 flex-1">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-semibold text-slate-800">${escapeHtml(ws.name)}</span>
+                            <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">${escapeHtml(ws.type_label || ws.name)}</span>
+                            ${statusBadge(ws)}
+                          </div>
+                          <div class="mt-1 text-xs text-slate-500">${Number(ws.row_count||0)} baris data • ${Number(ws.valid_count||0)} valid • ${Number(ws.error_count||0)} bermasalah</div>
+                          ${ws.note ? `<div class="mt-1 text-xs text-slate-500">${escapeHtml(ws.note)}</div>` : ''}
+                          ${errors.length ? `<div class="mt-2 rounded-lg border border-red-100 bg-red-50/60 px-3 py-2 text-xs text-red-700">${errors.map((e) => `<div>Baris ${escapeHtml(String(e.row ?? '?'))}: ${escapeHtml(String(e.reason ?? 'Tidak valid.'))}</div>`).join('')}</div>` : ''}
+                        </div>`;
+                    if (!selectable) {
+                        return `
+                      <div class="flex gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+                        <span class="mt-1 h-4 w-4 shrink-0" aria-hidden="true"></span>
+                        ${isi}
+                      </div>`;
+                    }
+                    return `
+                      <label class="flex gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3 hover:border-blue-200">
+                        <input type="checkbox" data-import-ws-check value="${escapeHtml(ws.name)}" ${checked ? 'checked' : ''} class="mt-1 h-4 w-4 rounded border-slate-300 text-primary-60">
+                        ${isi}
+                      </label>`;
+                }).join('');
+                qa('[data-import-ws-check]').forEach((c) => c.addEventListener('change', syncImportModal));
+                syncImportModal();
+            };
+
+            q('[data-import-select-all]').addEventListener('click', () => { qa('[data-import-ws-check]').forEach((c) => { if (!c.disabled) c.checked = true; }); syncImportModal(); });
+            q('[data-import-clear-all]').addEventListener('click', () => { qa('[data-import-ws-check]').forEach((c) => { c.checked = false; }); syncImportModal(); });
+
+            let loadingAktif = false;
+            const showLoading = (title, text) => {
+                loadingAktif = true;
+                return Swal.fire({ title, html: `<div style="font-size:.875rem;color:#475569">${escapeHtml(text || '')}</div>`, allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false, didOpen: () => Swal.showLoading(), didClose: () => { loadingAktif = false; } });
+            };
+            const tutupLoading = () => {
+                if (!loadingAktif) return;
+                loadingAktif = false;
+                if (typeof Swal.close === 'function') Swal.close();
+            };
+
             importFile.addEventListener('change', async () => {
                 if (!importFile.files.length) return;
-
                 const file = importFile.files[0];
-                const form = new FormData();
-                form.append('file', file);
-
-                Swal.fire({
-                    title: 'Mengimpor data...',
-                    html: `
-                        <div style="text-align:left;font-size:.875rem;color:#475569">
-                            <div style="margin-bottom:.5rem">File: <b>${escapeHtml(file.name)}</b></div>
-                            <div style="height:8px;background:#e2e8f0;border-radius:9999px;overflow:hidden">
-                                <div id="swal-import-bar" style="height:100%;width:30%;background:#2563eb;border-radius:9999px;transition:width .25s ease"></div>
-                            </div>
-                            <div id="swal-import-text" style="margin-top:.5rem;font-size:.8rem;color:#64748b">Membaca dan memvalidasi file...</div>
-                        </div>
-                    `,
-                    allowOutsideClick: false,
-                    allowEscapeKey: false,
-                    showConfirmButton: false,
-                    didOpen: () => Swal.showLoading(),
-                });
-
-                const bar = document.getElementById('swal-import-bar');
-                const txt = document.getElementById('swal-import-text');
-                let p = 30;
-                const timer = setInterval(() => {
-                    p = Math.min(p + 8, 90);
-                    if (bar) bar.style.width = p + '%';
-                    if (txt && p >= 60) txt.textContent = 'Menyimpan data ke database...';
-                }, 350);
-
+                importState = { file, inspection: null, busy: false };
+                const form = new FormData(); form.append('file', file);
+                showLoading('Memeriksa file...', 'Membaca seluruh worksheet dan memvalidasi data.');
                 try {
-                    const res = await fetch('{{ route('dashboard.admin.manajemen-akun.import') }}', {
-                        method: 'POST',
-                        headers: {
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
-                        },
-                        body: form,
-                    });
-
+                    const res = await fetch(inspectUrl, { method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '' }, body: form });
                     const data = await res.json().catch(() => ({}));
-                    clearInterval(timer);
-                    if (bar) bar.style.width = '100%';
-
-                    if (res.ok && data.status === 'success') {
-                        const r = data.data || {};
-                        const tipe = escapeHtml(r.type_label || 'Data');
-                        const created = Number(r.created) || 0;
-                        const skipped = Number(r.skipped) || 0;
-                        const errorsCount = Number(r.errors) || 0;
-                        const alasanGagal = Array.isArray(r.error_list) ? r.error_list : [];
-                        const dilewati = Array.isArray(r.skipped_list) ? r.skipped_list : [];
-
-                        const listBlock = (title, items, color, bg, border) => {
-                            if (!items.length) return '';
-                            return `
-                                <div style="margin-top:.6rem">
-                                    <div style="font-size:.75rem;font-weight:600;color:${color};margin-bottom:.25rem">${title} (${items.length})</div>
-                                    <div style="max-height:180px;overflow:auto;text-align:left;padding:.5rem;background:${bg};border:1px solid ${border};border-radius:.5rem">
-                                        ${items.map((e) => `<div style="font-size:.75rem;color:#334155;margin-bottom:.2rem">Baris ${escapeHtml(String(e.row ?? '?'))}: ${escapeHtml(String(e.reason ?? 'Tidak diketahui.'))}</div>`).join('')}
-                                    </div>
-                                </div>`;
-                        };
-
-                        let rincian = '';
-                        if (r.truncated) {
-                            const max = Number(r.max_rows) || 5000;
-                            rincian += `<div style="margin-top:.5rem;color:#b45309;font-size:.8rem">Hanya ${max.toLocaleString('id-ID')} baris pertama yang diproses.</div>`;
-                        }
-                        rincian += listBlock('Detail Gagal', alasanGagal, '#b91c1c', '#fff7ed', '#fed7aa');
-                        rincian += listBlock('Detail Dilewati', dilewati, '#b45309', '#fffbeb', '#fde68a');
-
-                        const icon = (errorsCount > 0 && created === 0) ? 'error'
-                            : (errorsCount > 0 || skipped > 0) ? 'warning'
-                            : 'success';
-                        const title = (errorsCount > 0 && created === 0) ? `Impor ${tipe} Gagal`
-                            : (errorsCount > 0 || skipped > 0) ? `Impor ${tipe} Selesai Sebagian`
-                            : `Impor ${tipe} Berhasil`;
-                        const hasChanges = created > 0 || dilewati.some((e) => e); // created already checked
-
-                        Swal.fire({
-                            icon,
-                            title,
-                            html: `
-                                <div style="text-align:left;font-size:.875rem;color:#334155">
-                                    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-bottom:.25rem">
-                                        <div style="padding:.4rem .5rem;border-radius:.5rem;background:#ecfdf5"><div style="font-size:.7rem;color:#047857">Berhasil</div><div style="font-weight:700;color:#059669">${created}</div></div>
-                                        <div style="padding:.4rem .5rem;border-radius:.5rem;background:#fffbeb"><div style="font-size:.7rem;color:#b45309">Dilewati</div><div style="font-weight:700;color:#d97706">${skipped}</div></div>
-                                        <div style="padding:.4rem .5rem;border-radius:.5rem;background:#fef2f2"><div style="font-size:.7rem;color:#b91c1c">Gagal</div><div style="font-weight:700;color:#dc2626">${errorsCount}</div></div>
-                                    </div>
-                                    ${rincian}
-                                </div>
-                            `,
-                            confirmButtonText: 'OK',
-                            showConfirmButton: true,
-                            allowOutsideClick: false,
-                            allowEscapeKey: false,
-                        }).then(() => {
-                            if (created > 0) location.reload();
-                        });
-                    } else {
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'Impor Gagal',
-                            html: `<div style="text-align:left;font-size:.875rem;color:#334155">${escapeHtml(data.message || 'Terjadi kesalahan saat memproses file.')}</div>`,
-                            confirmButtonText: 'OK',
-                            showConfirmButton: true,
-                            allowOutsideClick: false,
-                            allowEscapeKey: false,
-                        });
-                    }
+                    if (!res.ok || data.status !== 'success') throw new Error(data.message || 'File tidak dapat diperiksa.');
+                    tutupLoading();
+                    renderInspection(data.data || {}); openImportModal();
                 } catch (err) {
-                    clearInterval(timer);
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Gagal',
-                        text: 'Terjadi kesalahan jaringan. Periksa koneksi lalu coba lagi.',
-                        confirmButtonText: 'Tutup',
-                    });
+                    tutupLoading();
+                    const pesan = err.message || 'Terjadi kesalahan saat memeriksa file.';
+                    if (window.saskansaToast?.error) {
+                        window.saskansaToast.error(pesan, 'Pemeriksaan Gagal');
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Pemeriksaan Gagal', text: pesan });
+                    }
                 } finally {
+                    tutupLoading();
                     importFile.value = '';
                 }
+            });
+
+            submitBtn.addEventListener('click', async () => {
+                if (importState.busy || !importState.file || !importState.inspection) return;
+                const selected = getSelectedWorksheetNames();
+                if (!selected.length) return;
+                const selectedWs = (importState.inspection.worksheets || []).filter((ws) => selected.includes(ws.name));
+                if (selectedWs.some((ws) => (ws.error_count || 0) > 0)) return;
+                importState.busy = true; syncImportModal(); submitBtn.textContent = 'Memproses...';
+                const form = new FormData(); form.append('file', importState.file); selected.forEach((name) => form.append('worksheets[]', name));
+                showLoading('Mengimpor data...', 'Menyimpan worksheet yang dipilih.');
+                try {
+                    const res = await fetch(importUrl, { method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '' }, body: form });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Terjadi kesalahan saat import.');
+                    const r = data.data || {};
+                    const created = Number(r.created) || 0;
+                    const skipped = Number(r.skipped) || 0;
+                    const errorsCount = Number(r.errors) || 0;
+                    const processed = Array.isArray(r.worksheets) ? r.worksheets : [];
+                    const kosong = created === 0 && skipped === 0 && errorsCount === 0;
+                    const jenis = kosong ? 'warning' : (errorsCount > 0 && created === 0) ? 'error' : (errorsCount > 0 || skipped > 0) ? 'warning' : 'success';
+                    const judul = kosong ? 'Tidak Ada Data' : (errorsCount > 0 && created === 0) ? 'Impor Gagal' : (errorsCount > 0 || skipped > 0) ? 'Impor Selesai Sebagian' : 'Impor Berhasil';
+                    const labelData = r.type_label && r.type_label !== 'Workbook' ? `Data ${r.type_label}` : 'Data';
+                    const satuan = (r.type === 'guru' || r.type === 'siswa') ? 'akun' : 'data';
+                    const pesan = kosong
+                        ? 'Tidak ada data yang dapat diimpor.'
+                        : (errorsCount > 0 && created === 0)
+                            ? `${errorsCount} ${satuan} gagal diimpor${skipped > 0 ? `, ${skipped} data dilewati` : ''}.`
+                            : (errorsCount > 0 || skipped > 0)
+                                ? `${created} ${satuan} berhasil diimpor, ${skipped} data dilewati, ${errorsCount} data gagal.`
+                                : `${labelData} berhasil diimpor sebanyak ${created} ${satuan}.`;
+
+                    tutupLoading();
+                    importState.busy = false;
+                    closeImportModal();
+                    if (window.saskansaToast?.[jenis]) {
+                        window.saskansaToast[jenis](pesan, judul);
+                    } else {
+                        Swal.fire({ icon: jenis, title: judul, text: pesan });
+                    }
+
+                    const inspeksi = importState.inspection || {};
+                    const jumlahWorksheet = Array.isArray(inspeksi.worksheets) ? inspeksi.worksheets.length : processed.length;
+                    const totalBaris = Number(inspeksi.total_rows ?? (created + skipped + errorsCount));
+                    const validRows = Number(inspeksi.valid_rows ?? 0);
+                    const catatanValidasi = (Array.isArray(inspeksi.worksheets) ? inspeksi.worksheets : [])
+                        .flatMap((ws) => (Array.isArray(ws.errors) ? ws.errors : []).map((e) => ({ worksheet: ws.name, ...e })))
+                        .slice(0, 5);
+                    const detail = `<div style="text-align:left;font-size:.875rem;color:#334155">
+                        <div style="margin-bottom:.5rem">File: <b>${escapeHtml(importState.file.name)}</b></div>
+                        <div style="margin-bottom:.5rem;font-size:.75rem;color:#64748b">${jumlahWorksheet} worksheet &middot; ${totalBaris} total baris &middot; ${validRows} valid</div>
+                        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-bottom:.5rem">
+                            <div style="padding:.4rem .5rem;border-radius:.5rem;background:#ecfdf5"><div style="font-size:.7rem;color:#047857">Berhasil</div><div style="font-weight:700;color:#059669">${created}</div></div>
+                            <div style="padding:.4rem .5rem;border-radius:.5rem;background:#fffbeb"><div style="font-size:.7rem;color:#b45309">Dilewati</div><div style="font-weight:700;color:#d97706">${skipped}</div></div>
+                            <div style="padding:.4rem .5rem;border-radius:.5rem;background:#fef2f2"><div style="font-size:.7rem;color:#b91c1c">Gagal</div><div style="font-weight:700;color:#dc2626">${errorsCount}</div></div>
+                        </div>
+                        ${processed.length ? `<div style="font-size:.75rem;color:#475569"><b>Worksheet diproses:</b><div style="margin-top:.25rem">${processed.map((w) => `<div>&bull; ${escapeHtml(w.name)}: ${Number(w.created || 0)} berhasil, ${Number(w.skipped || 0)} dilewati, ${Number(w.errors || 0)} gagal</div>`).join('')}</div></div>` : ''}
+                        ${catatanValidasi.length ? `<div style="margin-top:.5rem;font-size:.75rem;color:#b91c1c"><b>Catatan validasi:</b><div style="margin-top:.25rem">${catatanValidasi.map((e) => `<div>&bull; ${escapeHtml(e.worksheet)} baris ${escapeHtml(String(e.row ?? '?'))}: ${escapeHtml(String(e.reason ?? 'Tidak valid.'))}</div>`).join('')}</div></div>` : ''}
+                    </div>`;
+
+                    await Swal.fire({ icon: jenis, title: judul, html: detail, confirmButtonText: 'OK', allowOutsideClick: false, allowEscapeKey: false, saskansaModal: true });
+                    if (created > 0) location.reload();
+                } catch (err) {
+                    tutupLoading();
+                    const pesan = err.message || 'Terjadi kesalahan saat import.';
+                    if (window.saskansaToast?.error) {
+                        window.saskansaToast.error(pesan, 'Impor Gagal');
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Impor Gagal', text: pesan });
+                    }
+                } finally { tutupLoading(); importState.busy = false; submitBtn.textContent = 'Mulai Import'; if (importState.inspection) syncImportModal(); }
             });
         }
 

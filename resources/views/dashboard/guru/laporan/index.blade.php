@@ -4,6 +4,7 @@
 @section('subtitle', 'Dashboard Guru')
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     @php
         use App\Support\Periode;
 
@@ -63,6 +64,7 @@
 
             {{-- Filter --}}
             <form method="GET" action="{{ route('dashboard.guru.laporan.index') }}"
+                  data-pagination-filter data-pagination-target="laporan-ringkasan,laporan-kelas,laporan-siswa"
                   data-reveal style="--d: .05s"
                   class="rounded-2xl border border-slate-100 bg-white p-4 shadow-md shadow-slate-200/60 sm:p-5">
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -90,20 +92,17 @@
                         </div>
                     </label>
 
-                    <label class="block">
-                        <span class="{{ $filterLabel }}">Kelas</span>
-                        <div class="relative">
-                            <select name="kelas" class="{{ $filterSelect }}">
-                                <option value="">Semua Kelas</option>
-                                @foreach ($kelasOptions as $kelas)
-                                    <option value="{{ $kelas['kelas'] }}" @selected($filter['kelas'] === $kelas['kelas'])>
-                                        {{ $kelas['kelas'] }}{{ $kelas['jurusan'] ? ' · '.$kelas['jurusan'] : '' }}
-                                    </option>
-                                @endforeach
-                            </select>
-                            <x-lucide-chevron-down class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                        </div>
-                    </label>
+                    <div>
+                        <label for="laporan-filter-kelas-trigger" class="{{ $filterLabel }}">Kelas</label>
+                        <x-ui.kelas-selector id="laporan-filter-kelas"
+                                             name="kelas"
+                                             title=""
+                                             placeholder="Semua Kelas"
+                                             wrapper-class="w-full"
+                                             select-class="{{ $filterSelect }}"
+                                             :options="$kelasOpsi"
+                                             :selected="$kelasPilihan" />
+                    </div>
 
                     <label class="block">
                         <span class="{{ $filterLabel }}">Pencarian</span>
@@ -120,6 +119,7 @@
                     <p class="text-[11px] text-slate-400">Terapkan filter untuk menyusun laporan sesuai rentang yang dipilih.</p>
                     <div class="flex items-center gap-2">
                         <a href="{{ route('dashboard.guru.laporan.index') }}"
+                           data-pagination-filter data-pagination-target="laporan-ringkasan,laporan-kelas,laporan-siswa"
                            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition hover:bg-slate-50">
                             <x-lucide-rotate-ccw class="h-3.5 w-3.5" />
                             Reset
@@ -133,20 +133,7 @@
                 </div>
             </form>
 
-            {{-- Kop laporan: tersembunyi di layar, tampil saat dicetak --}}
-            <div class="cetak-kop hidden print:block">
-                <div class="flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-2">
-                    <div>
-                        <h2 class="text-base font-bold text-slate-900">Laporan Nilai Siswa</h2>
-                        <p class="text-xs text-slate-500">SASKANSA · Sistem Akademik Sekolah</p>
-                    </div>
-                    <p class="text-xs font-medium text-slate-600">
-                        {{ Periode::semesterLabel($filter['semester']) }}
-                        {{ Periode::tahunAjaranLabel($filter['tahun_ajaran']) }}
-                    </p>
-                </div>
-            </div>
-
+            <div data-pagination-region="laporan-ringkasan" class="space-y-4 sm:space-y-5">
             @if (! $adaNilai)
                 <div data-reveal style="--d: .1s" class="rounded-2xl border border-amber-200/70 bg-amber-50/60 p-5 shadow-sm sm:p-6">
                     <div class="flex items-start gap-3.5">
@@ -160,7 +147,7 @@
                                 selama belum ada nilai yang tercatat untuk
                                 {{ Periode::semesterLabel($filter['semester']) }}
                                 {{ $filter['tahun_ajaran'] }}
-                                @if ($filter['kelas'] !== ''), kelas {{ $filter['kelas'] }}@endif.
+                                @if ($filter['kelas'] !== ''), kelas {{ $filter['kelas'] }}{{ $filter['jurusan'] !== '' ? ' · '.$filter['jurusan'] : '' }}@endif.
                                 Isi nilai lewat menu Input Nilai terlebih dahulu.
                             </p>
                         </div>
@@ -173,7 +160,7 @@
                         <h2 class="text-sm font-semibold text-slate-900">Ringkasan Laporan</h2>
                         <p class="mt-0.5 text-xs text-slate-500">
                             {{ Periode::label($filter['tahun_ajaran'], $filter['semester']) }}
-                            @if ($filter['kelas'] !== '') · Kelas {{ $filter['kelas'] }}@endif
+                            @if ($filter['kelas'] !== '') · Kelas {{ $filter['kelas'] }}{{ $filter['jurusan'] !== '' ? ' · '.$filter['jurusan'] : '' }}@endif
                             @if ($filter['cari'] !== '') · Pencarian "{{ $filter['cari'] }}"@endif
                         </p>
                     </div>
@@ -236,9 +223,25 @@
                             </div>
                         @endforeach
                     </div>
+            @endif
+            </div>
+
+            @if ($adaNilai)
+            <div class="space-y-4 sm:space-y-5">
+                {{-- Kop laporan: tersembunyi di layar, tampil saat dicetak --}}
+                <div class="cetak-kop hidden print:block">
+                    <div class="flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-2">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900">Laporan Nilai Siswa</h2>
+                            <p class="text-xs text-slate-500">SASKANSA · Sistem Akademik Sekolah</p>
+                        </div>
+                        <p class="text-xs font-medium text-slate-600">
+                            {{ Periode::semesterLabel($filter['semester']) }}
+                            {{ Periode::tahunAjaranLabel($filter['tahun_ajaran']) }}
+                        </p>
+                    </div>
                 </div>
 
-                {{-- Rekap per kelas (berhalaman, mengikuti pola panel dashboard) --}}
                 <div data-region="laporan-kelas" data-reveal style="--d: .35s"
                      class="flex flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60 print:hidden">
                     <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -246,7 +249,7 @@
                             <h3 class="text-sm font-semibold text-slate-900">Rekap per Kelas</h3>
                             <p class="mt-0.5 text-xs text-slate-500">
                                 @if ($perKelas->total() > 0)
-                                    Menampilkan {{ $perKelas->firstItem() }}–{{ $perKelas->lastItem() }} dari {{ $perKelas->total() }} kelas · rata-rata dihitung dari seluruh nilai di kelas itu.
+                                    Menampilkan {{ $perKelas->firstItem() }}?{{ $perKelas->lastItem() }} dari {{ $perKelas->total() }} kelas ? rata-rata dihitung dari seluruh nilai di kelas itu.
                                 @else
                                     Rata-rata dihitung dari seluruh nilai di kelas itu.
                                 @endif
@@ -254,11 +257,13 @@
                         </div>
                     </div>
 
-                    <div class="flex-1 overflow-x-auto border-t border-slate-100">
-                        @include('dashboard.guru.laporan.partials.tabel-kelas', ['rows' => $perKelas])
-                    </div>
+                    <div data-pagination-region="laporan-kelas">
+                        <div class="overflow-x-auto border-t border-slate-100">
+                            @include('dashboard.guru.laporan.partials.tabel-kelas', ['rows' => $perKelas])
+                        </div>
 
-                    <x-ui.table-footer :paginator="$perKelas" label="kelas" />
+                        <x-ui.table-footer :paginator="$perKelas" label="kelas" />
+                    </div>
                 </div>
 
                 {{-- Leger nilai per siswa (berhalaman, mengikuti pola panel dashboard) --}}
@@ -283,14 +288,16 @@
                         </div>
                     </div>
 
-                    <div class="flex-1 overflow-x-auto border-t border-slate-100">
-                        @include('dashboard.guru.laporan.partials.tabel-siswa', [
-                            'rows' => $perSiswa,
-                            'nomorAwal' => $perSiswa->firstItem() ?? 1,
-                        ])
-                    </div>
+                    <div data-pagination-region="laporan-siswa">
+                        <div class="overflow-x-auto border-t border-slate-100">
+                            @include('dashboard.guru.laporan.partials.tabel-siswa', [
+                                'rows' => $perSiswa,
+                                'nomorAwal' => $perSiswa->firstItem() ?? 1,
+                            ])
+                        </div>
 
-                    <x-ui.table-footer :paginator="$perSiswa" label="siswa" />
+                        <x-ui.table-footer :paginator="$perSiswa" label="siswa" />
+                    </div>
                 </div>
 
                 {{-- Salinan cetak: seluruh baris sesuai filter, tanpa pagination karena jendela cetak hanya mencetak isi dokumen. --}}
@@ -308,7 +315,7 @@
                         <h3 class="text-sm font-semibold text-slate-900">Daftar Nilai per Siswa</h3>
                         <p class="mt-0.5 text-xs text-slate-500">
                             {{ $perSiswaSemua->count() }} siswa
-                            @if ($filter['kelas'] !== '') · Kelas {{ $filter['kelas'] }}@endif
+                            @if ($filter['kelas'] !== '') · Kelas {{ $filter['kelas'] }}{{ $filter['jurusan'] !== '' ? ' · '.$filter['jurusan'] : '' }}@endif
                             @if ($filter['cari'] !== '') · Pencarian "{{ $filter['cari'] }}"@endif
                         </p>
 
@@ -320,6 +327,7 @@
                         </div>
                     </div>
                 </div>
+            </div>
             @endif
         @endif
     </div>
@@ -422,22 +430,25 @@
 
             const csrf = null; // export hanya GET, tidak perlu token
 
-            // ===== Cetak =====
-            halaman.querySelector('[data-laporan-cetak]')?.addEventListener('click', () => window.print());
-
-            // ===== Unduh Excel =====
-            const tombol = document.getElementById('laporan-export');
-            if (!tombol) return;
-
-            const label = tombol.querySelector('[data-ekspor-label]');
-            const LABEL_AWAL = label ? label.textContent.trim() : 'Unduh Excel';
+            // ===== Cetak & Unduh Excel (delegasi agar tetap aktif setelah pagination region) =====
             const exportUrl = @json(route('dashboard.guru.laporan.export'));
-            const filterAktif = @json(array_filter($filter, fn ($nilai) => $nilai !== ''));
+            const kunciFilter = ['tahun_ajaran', 'semester', 'kelas', 'cari'];
+            const filterAktif = () => {
+                const url = new URL(window.location.href);
+                return Object.fromEntries(kunciFilter
+                    .map((kunci) => [kunci, url.searchParams.get(kunci) ?? ''])
+                    .filter(([, nilai]) => nilai !== ''));
+            };
 
             let state = 'idle';
 
+            const getTombol = () => document.getElementById('laporan-export');
+
             const setState = (s, teks) => {
                 state = s;
+                const tombol = getTombol();
+                if (!tombol) return;
+                const label = tombol.querySelector('[data-ekspor-label]');
                 tombol.dataset.state = s;
                 tombol.disabled = s === 'muat';
                 if (teks !== undefined && label) label.textContent = teks;
@@ -467,8 +478,16 @@
                 }
             };
 
-            tombol.addEventListener('click', async () => {
-                if (state === 'muat') return;
+            halaman.addEventListener('click', async (event) => {
+                if (event.target.closest('[data-laporan-cetak]')) {
+                    window.print();
+                    return;
+                }
+
+                const tombol = event.target.closest('[data-laporan-export]');
+                if (!tombol || state === 'muat') return;
+
+                const labelAwal = tombol.querySelector('[data-ekspor-label]')?.textContent.trim() || 'Unduh Excel';
 
                 setState('muat', 'Menyiapkan...');
 
@@ -485,7 +504,7 @@
 
                 try {
                     const params = new URLSearchParams();
-                    Object.entries(filterAktif).forEach(([k, v]) => {
+                    Object.entries(filterAktif()).forEach(([k, v]) => {
                         if (v !== '' && v !== null && v !== undefined) params.set(k, v);
                     });
 
@@ -517,10 +536,10 @@
                         info('info', 'Tidak ada data', 'Berkas tetap diunduh, tetapi belum ada nilai pada rentang ini.');
                     }
 
-                    setTimeout(() => setState('idle', LABEL_AWAL), 2400);
+                    setTimeout(() => setState('idle', labelAwal), 2400);
                 } catch (e) {
                     window.Swal?.close();
-                    setState('idle', LABEL_AWAL);
+                    setState('idle', labelAwal);
                     info('error', 'Gagal mengunduh', e.message || 'Terjadi kesalahan saat mengunduh laporan.');
                 }
             });

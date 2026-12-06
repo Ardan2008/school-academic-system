@@ -161,6 +161,29 @@ class GuruAkademik
         return $this->cocokPenugasan($this->pasanganMapelRombel($guru), $mapelId, $kelas, $jurusan);
     }
 
+    public function mapelUntukRombel(User $guru, string $kelas, ?string $jurusan = null, ?int $preferensi = null): ?int
+    {
+        $kelas = Kelas::normalize($kelas);
+        $jurusan = trim((string) $jurusan);
+
+        $mapelIds = $this->pasanganMapelRombel($guru)
+            ->filter(fn (array $item): bool => $item['kelas'] === $kelas
+                && ($item['jurusan'] === '' || $item['jurusan'] === $jurusan))
+            ->pluck('mata_pelajaran_id')
+            ->map(fn ($id): int => (int) $id)
+            ->values();
+
+        if ($mapelIds->isEmpty()) {
+            return null;
+        }
+
+        if ($preferensi !== null && $preferensi > 0 && $mapelIds->contains($preferensi)) {
+            return $preferensi;
+        }
+
+        return (int) $mapelIds->first();
+    }
+
     public function bolehMengajarEksplisit(User $guru, int $mapelId, string $kelas, ?string $jurusan = null): bool
     {
         return $this->cocokPenugasan($this->pasanganEksplisit($guru), $mapelId, $kelas, $jurusan);

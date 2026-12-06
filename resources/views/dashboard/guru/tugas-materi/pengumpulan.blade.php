@@ -4,6 +4,7 @@
 @section('subtitle', 'Dashboard Guru')
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     <x-dashboard.animations />
 
     <div id="pengumpulan-tugas-page" data-dashboard>
@@ -89,6 +90,13 @@
                                 </td>
                                 <td class="px-4 py-3.5 text-slate-600">
                                     {{ $kumpul?->dikumpulkan_at ? \App\Support\Waktu::tanggalJam($kumpul->dikumpulkan_at) : '—' }}
+                                    @if ($kumpul !== null)
+                                        <button type="button" data-submission-detail
+                                                data-detail-url="{{ route('dashboard.guru.tugas-materi.pengumpulan.detail', $kumpul) }}"
+                                                class="mt-1 inline-flex items-center gap-1 rounded-lg border border-blue-100 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-primary-70 transition hover:bg-blue-100">
+                                            <x-lucide-eye class="h-3.5 w-3.5" /> Detail pengumpulan
+                                        </button>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3.5">
                                     @if ($kumpul === null)
@@ -115,7 +123,8 @@
                                                        class="h-9 w-24 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-800 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
                                                 <button type="submit"
                                                         data-change-save
-                                                        class="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-primary-60 px-2.5 text-xs font-semibold text-white transition hover:bg-primary-70">
+                                                        disabled
+                                                        class="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-primary-60 px-2.5 text-xs font-semibold text-white transition hover:bg-primary-70 disabled:cursor-not-allowed disabled:opacity-60">
                                                     <x-lucide-save class="h-3.5 w-3.5" />
                                                     Simpan
                                                 </button>
@@ -177,6 +186,14 @@
                         </p>
 
                         @if ($kumpul !== null)
+                            <button type="button" data-submission-detail
+                                    data-detail-url="{{ route('dashboard.guru.tugas-materi.pengumpulan.detail', $kumpul) }}"
+                                    class="mt-2 inline-flex items-center gap-1 rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-primary-70 transition hover:bg-blue-100">
+                                <x-lucide-eye class="h-3.5 w-3.5" /> Detail pengumpulan
+                            </button>
+                        @endif
+
+                        @if ($kumpul !== null)
                             <form method="POST" action="{{ route('dashboard.guru.tugas-materi.pengumpulan.update', $kumpul) }}"
                                   data-change-form
                                   class="mt-3 space-y-2">
@@ -189,7 +206,8 @@
                                            class="h-9 w-24 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-800 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30">
                                     <button type="submit"
                                             data-change-save
-                                            class="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-primary-60 px-2.5 text-xs font-semibold text-white transition hover:bg-primary-70">
+                                            disabled
+                                            class="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-primary-60 px-2.5 text-xs font-semibold text-white transition hover:bg-primary-70 disabled:cursor-not-allowed disabled:opacity-60">
                                         <x-lucide-save class="h-3.5 w-3.5" />
                                         Simpan Nilai
                                     </button>
@@ -217,11 +235,130 @@
         </div>
     </div>
 
+    <div id="detail-pengumpulan-modal" data-submission-modal data-open="false" aria-hidden="true" inert
+         class="fixed inset-0 z-[80] hidden items-center justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-sm"
+         role="dialog" aria-modal="true" aria-labelledby="detail-pengumpulan-title">
+        <button type="button" data-submission-backdrop class="absolute inset-0 cursor-default" aria-label="Tutup detail pengumpulan"></button>
+        <section class="relative z-10 flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <header class="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+                <div class="min-w-0">
+                    <p class="text-xs font-medium uppercase tracking-wide text-primary-60">Detail Pengumpulan</p>
+                    <h2 id="detail-pengumpulan-title" data-submission-title class="mt-1 text-base font-bold text-slate-900">Pengumpulan siswa</h2>
+                </div>
+                <button type="button" data-submission-close class="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600" aria-label="Tutup">
+                    <x-lucide-x class="h-4.5 w-4.5" />
+                </button>
+            </header>
+            <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+                <div data-submission-error hidden class="rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5 text-xs text-rose-700" role="alert"></div>
+                <dl class="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 sm:grid-cols-2">
+                    <div><dt class="text-xs text-slate-500">Nama siswa</dt><dd data-submission-student class="mt-0.5 text-sm font-semibold text-slate-800"></dd></div>
+                    <div><dt class="text-xs text-slate-500">NIS</dt><dd data-submission-nis class="mt-0.5 text-sm font-semibold text-slate-800"></dd></div>
+                    <div><dt class="text-xs text-slate-500">Kelas</dt><dd data-submission-class class="mt-0.5 text-sm font-semibold text-slate-800"></dd></div>
+                    <div><dt class="text-xs text-slate-500">Waktu pengumpulan terakhir</dt><dd data-submission-time class="mt-0.5 text-sm font-semibold text-slate-800"></dd></div>
+                </dl>
+                <section>
+                    <h3 class="text-xs font-bold text-slate-700">Jawaban / Catatan Pengumpulan</h3>
+                    <p data-submission-answer class="mt-1 whitespace-pre-line rounded-xl border border-slate-100 bg-white p-3 text-sm leading-relaxed text-slate-700"></p>
+                </section>
+                <section>
+                    <h3 class="text-xs font-bold text-slate-700">Lampiran File</h3>
+                    <div data-submission-files class="mt-2 space-y-2"></div>
+                    <p data-submission-no-files class="mt-2 rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500" hidden>Tidak ada lampiran file.</p>
+                </section>
+            </div>
+            <footer class="flex justify-end border-t border-slate-100 bg-white px-5 py-3.5">
+                <button type="button" data-submission-close class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">Tutup</button>
+            </footer>
+        </section>
+    </div>
+
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             document.querySelectorAll('form[data-change-form]').forEach((form) => {
                 window.saskansaChange?.bind(form, { save: '[data-change-save]' });
             });
+
+            const modal = document.querySelector('[data-submission-modal]');
+            const fileList = modal.querySelector('[data-submission-files]');
+            const close = () => {
+                modal.dataset.open = 'false';
+                modal.setAttribute('aria-hidden', 'true');
+                modal.setAttribute('inert', '');
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                document.body.classList.remove('overflow-hidden');
+            };
+            const text = (selector, value) => { modal.querySelector(selector).textContent = value || '—'; };
+            const setOpen = () => {
+                modal.dataset.open = 'true';
+                modal.setAttribute('aria-hidden', 'false');
+                modal.removeAttribute('inert');
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                document.body.classList.add('overflow-hidden');
+                modal.querySelector('[data-submission-close]').focus();
+            };
+
+            document.querySelectorAll('[data-submission-close], [data-submission-backdrop]').forEach((button) => button.addEventListener('click', close));
+            document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && modal.dataset.open === 'true') close(); });
+            document.querySelectorAll('[data-submission-detail]').forEach((button) => button.addEventListener('click', async () => {
+                const error = modal.querySelector('[data-submission-error]');
+                error.hidden = true;
+                fileList.replaceChildren();
+                modal.querySelector('[data-submission-no-files]').hidden = true;
+                text('[data-submission-title]', 'Memuat detail pengumpulan…');
+                text('[data-submission-student]', 'Memuat…');
+                setOpen();
+
+                try {
+                    const response = await fetch(button.dataset.detailUrl, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+                    if (!response.ok) throw new Error(response.status === 404 || response.status === 403 ? 'Detail pengumpulan tidak tersedia atau Anda tidak berwenang membukanya.' : 'Detail pengumpulan gagal dimuat.');
+                    const { pengumpulan } = await response.json();
+                    text('[data-submission-title]', pengumpulan.siswa.nama);
+                    text('[data-submission-student]', pengumpulan.siswa.nama);
+                    text('[data-submission-nis]', pengumpulan.siswa.nis);
+                    text('[data-submission-class]', pengumpulan.siswa.kelas);
+                    text('[data-submission-time]', pengumpulan.dikumpulkan_at);
+                    text('[data-submission-answer]', pengumpulan.jawaban || 'Siswa tidak memberikan catatan tambahan.');
+                    const files = Array.isArray(pengumpulan.lampiran) ? pengumpulan.lampiran : [];
+                    modal.querySelector('[data-submission-no-files]').hidden = files.length !== 0;
+                    files.forEach((file) => {
+                        const row = document.createElement('article');
+                        row.className = 'flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between';
+                        const copy = document.createElement('div');
+                        copy.className = 'min-w-0';
+                        const name = document.createElement('p');
+                        name.className = 'truncate text-sm font-semibold text-slate-800';
+                        name.textContent = file.nama;
+                        const meta = document.createElement('p');
+                        meta.className = 'mt-0.5 text-xs text-slate-500';
+                        meta.textContent = [file.format, file.ukuran].filter(Boolean).join(' · ');
+                        copy.append(name, meta);
+                        const actions = document.createElement('div');
+                        actions.className = 'flex shrink-0 gap-2';
+                        if (file.bisa_dipratinjau) {
+                            const open = document.createElement('a');
+                            open.href = file.preview_url;
+                            open.target = '_blank';
+                            open.rel = 'noopener';
+                            open.className = 'rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-primary-70 hover:bg-slate-50';
+                            open.textContent = 'Buka';
+                            actions.append(open);
+                        }
+                        const download = document.createElement('a');
+                        download.href = file.download_url;
+                        download.className = 'rounded-lg bg-primary-60 px-3 py-2 text-xs font-semibold text-white hover:bg-primary-70';
+                        download.textContent = 'Unduh';
+                        actions.append(download);
+                        row.append(copy, actions);
+                        fileList.append(row);
+                    });
+                } catch (exception) {
+                    error.textContent = exception.message || 'Detail pengumpulan gagal dimuat.';
+                    error.hidden = false;
+                }
+            }));
         });
     </script>
 @endsection

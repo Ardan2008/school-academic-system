@@ -4,6 +4,7 @@
 @section('subtitle', 'Dashboard Siswa')
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     <x-dashboard.animations />
 
     <div id="riwayat-akademik-page" data-dashboard>

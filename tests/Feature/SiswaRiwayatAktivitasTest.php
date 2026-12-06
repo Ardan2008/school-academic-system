@@ -97,6 +97,7 @@ class SiswaRiwayatAktivitasTest extends TestCase
             'mata_pelajaran_id' => $matematika->id,
             'guru_id' => $guru->id,
             'ruang' => 'R.101',
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
         ]);
         JadwalPelajaran::create([
             'kelas' => '11-2',
@@ -107,6 +108,7 @@ class SiswaRiwayatAktivitasTest extends TestCase
             'mata_pelajaran_id' => $fisika->id,
             'guru_id' => $guru->id,
             'ruang' => 'R.202',
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
         ]);
 
         Nilai::create([
@@ -187,6 +189,7 @@ class SiswaRiwayatAktivitasTest extends TestCase
             'mata_pelajaran_id' => $mapel->id,
             'guru_id' => $guru->id,
             'ruang' => 'R.101',
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
         ]);
         Nilai::create([
             'user_id' => $siswa->id,
@@ -335,6 +338,66 @@ class SiswaRiwayatAktivitasTest extends TestCase
         $res->assertOk();
         $res->assertSee('Tidak ada aktivitas yang cocok dengan filter saat ini.');
         $res->assertSee('Hapus semua filter');
+    }
+
+    public function test_riwayat_hanya_memasukkan_jadwal_published_periode_berjalan(): void
+    {
+        $siswa = User::factory()->siswa('12-1')->create(['jurusan' => 'Rekayasa Perangkat Lunak']);
+        $guru = User::factory()->guru()->create();
+        $matematika = $this->mapel('MTK', 'Matematika');
+        $fisika = $this->mapel('FIS', 'Fisika');
+        $sejarah = $this->mapel('SEJ', 'Sejarah');
+        $periode = Periode::periodeSekarang();
+
+        JadwalPelajaran::create([
+            'kelas' => '12-1',
+            'jurusan' => 'Rekayasa Perangkat Lunak',
+            'hari' => 'Senin',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '08:30',
+            'mata_pelajaran_id' => $matematika->id,
+            'guru_id' => $guru->id,
+            'ruang' => 'R.111',
+            'tahun_ajaran' => $periode['tahun_ajaran'],
+            'semester' => $periode['semester'],
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
+        ]);
+        JadwalPelajaran::create([
+            'kelas' => '12-1',
+            'jurusan' => 'Rekayasa Perangkat Lunak',
+            'hari' => 'Selasa',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '08:30',
+            'mata_pelajaran_id' => $fisika->id,
+            'guru_id' => $guru->id,
+            'ruang' => 'R.222',
+            'tahun_ajaran' => $periode['tahun_ajaran'],
+            'semester' => $periode['semester'],
+            'status' => JadwalPelajaran::STATUS_DRAFT,
+        ]);
+        JadwalPelajaran::create([
+            'kelas' => '12-1',
+            'jurusan' => 'Rekayasa Perangkat Lunak',
+            'hari' => 'Rabu',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '08:30',
+            'mata_pelajaran_id' => $sejarah->id,
+            'guru_id' => $guru->id,
+            'ruang' => 'R.333',
+            'tahun_ajaran' => '2020/2021',
+            'semester' => Periode::SEMESTER_GANJIL,
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
+        ]);
+
+        $this->actingAs($siswa)
+            ->get(route('dashboard.siswa.riwayat-aktivitas.index'))
+            ->assertOk()
+            ->assertSee('Matematika')
+            ->assertSee('R.111')
+            ->assertDontSee('Fisika')
+            ->assertDontSee('R.222')
+            ->assertDontSee('Sejarah')
+            ->assertDontSee('R.333');
     }
 
     public function test_guru_tidak_bisa_membuka_riwayat_aktivitas_siswa(): void

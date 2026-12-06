@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\JadwalPelajaran;
 use App\Models\KelasRombel;
 use App\Models\MataPelajaran;
 use App\Models\Nilai;
 use App\Models\PenugasanMengajar;
+use App\Models\Tugas;
 use App\Models\User;
+use App\Services\NotifikasiAkademikService;
 use App\Support\Periode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
@@ -298,5 +301,69 @@ class GuruPenugasanRekapTest extends TestCase
         $isi = $this->gabungBukuKerja($this->bacaBukuKerja($laporanExport));
         $this->assertStringNotContainsString('Ani Lestari', $isi);
         $this->assertStringNotContainsString('Budi Santoso', $isi);
+    }
+
+    public function test_penerima_notifikasi_tugas_mengikuti_penugasan_mengajar(): void
+    {
+        $mapel = $this->mapel();
+        $kelas = $this->kelas('12-1');
+        $guruDitugaskan = $this->guru('Matematika', true);
+        $guruPembuat = $this->guru('Matematika', false);
+
+        $this->tugaskan($guruDitugaskan, $mapel, $kelas);
+
+        $tugas = Tugas::create([
+            'kelas' => '12-1',
+            'jurusan' => self::JURUSAN,
+            'mata_pelajaran_id' => $mapel->id,
+            'guru_id' => $guruPembuat->id,
+            'judul' => 'Tugas Uji',
+        ]);
+
+        $penerima = app(NotifikasiAkademikService::class)
+            ->guruPengampuTugas($tugas)
+            ->pluck('id')
+            ->all();
+
+        $this->assertSame([$guruDitugaskan->id], $penerima);
+    }
+
+    public function test_notifikasi_jadwal_hanya_mengikuti_kelas_yang_ditugaskan(): void
+    {
+        $mapel = $this->mapel();
+        $kelas = $this->kelas('12-1');
+        $guru = $this->guru('Matematika', true);
+
+        $this->tugaskan($guru, $mapel, $kelas);
+
+        $jadwalDitugaskan = JadwalPelajaran::create([
+            'kelas' => '12-1',
+            'jurusan' => self::JURUSAN,
+            'hari' => 'Senin',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '08:30',
+            'mata_pelajaran_id' => $mapel->id,
+            'guru_id' => $guru->id,
+        ]);
+        $jadwalLain = JadwalPelajaran::create([
+            'kelas' => '11-1',
+            'jurusan' => self::JURUSAN,
+            'hari' => 'Selasa',
+            'jam_mulai' => '07:00',
+            'jam_selesai' => '08:30',
+            'mata_pelajaran_id' => $mapel->id,
+            'guru_id' => $guru->id,
+        ]);
+
+        app(NotifikasiAkademikService::class)->sinkronkanGuru($guru);
+
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $guru->id,
+            'reference_key' => 'jadwal:'.$jadwalDitugaskan->id.':awal:'.$jadwalDitugaskan->updated_at->getTimestamp(),
+        ]);
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $guru->id,
+            'reference_key' => 'jadwal:'.$jadwalLain->id.':awal:'.$jadwalLain->updated_at->getTimestamp(),
+        ]);
     }
 }

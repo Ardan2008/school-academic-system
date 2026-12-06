@@ -28,6 +28,18 @@ const menitDari = (jam) => {
     return jamAngka * 60 + menitAngka;
 };
 
+    const menitJamPelajaran = (waktu) => {
+        const cocok = String(waktu ?? '').match(/^(?:([01]\d|2[0-3])):([0-5]\d)$/);
+        return cocok ? Number(cocok[1]) * 60 + Number(cocok[2]) : null;
+    };
+
+    const durasiJamPelajaran = (mulai, selesai) => {
+        const menitMulai = menitJamPelajaran(mulai);
+        const menitSelesai = menitJamPelajaran(selesai);
+        if (menitMulai === null || menitSelesai === null || menitSelesai <= menitMulai) return '';
+        return `${menitSelesai - menitMulai} menit`;
+    };
+
 const waktuJakarta = () => {
     const bagian = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Jakarta',
@@ -93,6 +105,14 @@ const notifikasi = (pesan, sukses = true) => {
 };
 
 const konfirmasi = async (judul, teks) => {
+    if (konfirmasiPopupJadwal.tersedia()) {
+        return konfirmasiPopupJadwal.minta({
+            judul,
+            teks,
+            ikon: 'batalkan',
+            labelYa: 'Ya, lanjutkan',
+        });
+    }
     if (!window.Swal) return window.confirm(`${judul}\n\n${teks}`);
     const hasil = await window.Swal.fire({
         icon: 'question',
@@ -105,15 +125,144 @@ const konfirmasi = async (judul, teks) => {
     return Boolean(hasil.isConfirmed);
 };
 
+const mintaKonfirmasiPopup = ({ judul, teks, ikon = 'simpan', labelYa = 'Ya, Simpan', variant = null, labelTidak = 'Tidak' }) => new Promise((resolve) => {
+    const modal = elemen('#jadwal-confirm-modal');
+    if (!modal) {
+        resolve(window.confirm(`${judul}\n\n${teks}`));
+        return;
+    }
+
+    const judulEl = elemen('[data-confirm-title]', modal);
+    const teksEl = elemen('[data-confirm-text]', modal);
+    const tombolTidak = elemen('[data-confirm-no]', modal);
+    const tombolYa = elemen('[data-confirm-yes]', modal);
+    const labelYaEl = elemen('[data-confirm-yes-label]', modal) || tombolYa;
+    const backdrop = elemen('[data-confirm-backdrop]', modal);
+    const ikonWrap = elemen('[data-confirm-icon-wrap]', modal);
+    const ikonMap = {
+        simpan: elemen('[data-confirm-ikon="simpan"]', modal),
+        hapus: elemen('[data-confirm-ikon="hapus"]', modal),
+        batalkan: elemen('[data-confirm-ikon="batalkan"]', modal),
+        keluar: elemen('[data-confirm-ikon="keluar"]', modal),
+        aman: elemen('[data-confirm-ikon="aman"]', modal),
+    };
+    const tombolNavigasi = [tombolTidak, tombolYa].filter(Boolean);
+    const fokusAwal = document.activeElement;
+    let indeksNavigasi = 1;
+    let selesai = false;
+    let sibuk = false;
+    const destruktif = variant ? variant === 'danger' : ['hapus', 'keluar', 'batalkan'].includes(ikon);
+
+    const aturFokus = (indeks, pindah = true) => {
+        if (tombolNavigasi.length === 0) return;
+        indeksNavigasi = (indeks + tombolNavigasi.length) % tombolNavigasi.length;
+        tombolNavigasi.forEach((tombol, i) => {
+            tombol.classList.toggle('jgconfirm-key-selected', i === indeksNavigasi);
+        });
+        if (pindah) tombolNavigasi[indeksNavigasi].focus();
+    };
+
+    const setSibuk = (nilai) => {
+        sibuk = Boolean(nilai);
+        [tombolTidak, tombolYa].forEach((btn) => {
+            if (!btn) return;
+            btn.disabled = sibuk;
+            btn.classList.toggle('opacity-60', sibuk);
+            btn.classList.toggle('pointer-events-none', sibuk);
+        });
+        if (labelYaEl) labelYaEl.textContent = sibuk ? 'Memproses...' : labelYa;
+    };
+
+    const tutup = (hasil) => {
+        if (selesai || sibuk) return;
+        selesai = true;
+
+        modal.dataset.open = 'false';
+        modal.setAttribute('aria-hidden', 'true');
+        const kunci = () => modal.setAttribute('inert', '');
+        modal.addEventListener('transitionend', kunci, { once: true });
+        window.setTimeout(kunci, 400);
+
+        document.removeEventListener('keydown', padaKeydown);
+        tombolTidak?.removeEventListener('click', padaTidak);
+        tombolYa?.removeEventListener('click', padaYa);
+        backdrop?.removeEventListener('click', padaTidak);
+
+        fokusAwal?.focus?.();
+        resolve(hasil);
+    };
+
+    const padaTidak = () => tutup(false);
+    const padaYa = () => tutup(true);
+    const padaKeydown = (event) => {
+        if (modal.dataset.open !== 'true') return;
+
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault();
+            aturFokus(indeksNavigasi === 0 ? 1 : 0);
+            return;
+        }
+
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            tombolNavigasi[indeksNavigasi]?.click();
+            return;
+        }
+
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            padaTidak();
+        }
+    };
+
+    if (judulEl) judulEl.textContent = judul;
+    if (teksEl) teksEl.textContent = teks;
+    Object.entries(ikonMap).forEach(([k, el]) => el?.classList.toggle('hidden', k !== ikon));
+    ikonWrap?.classList.toggle('bg-red-50', destruktif);
+    ikonWrap?.classList.toggle('text-red-600', destruktif);
+    ikonWrap?.classList.toggle('bg-blue-50', !destruktif);
+    ikonWrap?.classList.toggle('text-primary-60', !destruktif);
+    tombolYa?.classList.toggle('bg-red-600', destruktif);
+    tombolYa?.classList.toggle('hover:bg-red-700', destruktif);
+    tombolYa?.classList.toggle('focus-visible:outline-red-700', destruktif);
+    tombolYa?.classList.toggle('bg-primary-60', !destruktif);
+    tombolYa?.classList.toggle('hover:bg-primary-70', !destruktif);
+    tombolYa?.classList.toggle('focus-visible:outline-primary-70', !destruktif);
+    if (labelYaEl) labelYaEl.textContent = labelYa;
+    if (tombolTidak) tombolTidak.textContent = labelTidak;
+    setSibuk(false);
+
+    modal.removeAttribute('inert');
+    modal.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => { modal.dataset.open = 'true'; });
+    window.setTimeout(() => aturFokus(destruktif ? 0 : 1), 30);
+
+    tombolTidak?.addEventListener('click', padaTidak);
+    tombolYa?.addEventListener('click', padaYa);
+    backdrop?.addEventListener('click', padaTidak);
+    document.addEventListener('keydown', padaKeydown);
+});
+
+const mintaKonfirmasiSimpan = (judul, teks) => new Promise((resolve) => {
+    resolve(mintaKonfirmasiPopup({ judul, teks }));
+});
+
+export const konfirmasiPopupJadwal = {
+    tersedia: () => Boolean(elemen('[data-konfirmasi-popup="standar"] #jadwal-confirm-modal')),
+    minta: mintaKonfirmasiPopup,
+};
+
 function initJadwalGuru() {
     const root = elemen('[data-jadwal-page]');
     if (!root || root.dataset.jgInit === '1') return;
     root.dataset.jgInit = '1';
 
     const items = bacaJson(root, 'items', []);
+    const timelineItems = bacaJson(root, 'timelineItems', items);
     const semuaItems = bacaJson(root, 'semuaItems', items);
     const hariAktif = bacaJson(root, 'hariAktif', []);
     const daftarSesi = bacaJson(root, 'sesi', []);
+    const rentangOperasional = bacaJson(root, 'rentangOperasional', {});
     const tanggalAwal = bacaJson(root, 'tanggal', {});
     let grupBentrok = bacaJson(root, 'bentrok', []);
     let daftarSaran = bacaJson(root, 'saran', []);
@@ -129,7 +278,7 @@ function initJadwalGuru() {
         `${item.kelas ?? ''} ${item.jurusan_singkat ?? ''}`,
         `${item.jurusan_singkat ?? ''} ${item.kelas ?? ''}`,
     ].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' ');
-    const petaCari = new Map(items.map((item) => [String(item.id), teksCariItem(item)]));
+    const petaCari = new Map([...items, ...timelineItems].map((item) => [String(item.id), teksCariItem(item)]));
     const storeUrl = root.dataset.storeUrl || root.dataset.intentUrl || '';
     const intentUrl = root.dataset.intentUrl || storeUrl;
     const updateTemplate = root.dataset.updateTemplate;
@@ -176,6 +325,12 @@ function initJadwalGuru() {
         jam: jamSistem(),
         cekToken: 0,
         cekTimer: null,
+        ruangToken: 0,
+        ruangMemuat: false,
+        roomIdPilihan: '',
+        penugasanToken: 0,
+        penugasanMemuat: false,
+        penugasanAktif: [],
     };
 
     const cocokCariItem = (item) => !adminSearch || state.cari === '' || (petaCari.get(String(item.id)) ?? '').includes(state.cari);
@@ -189,6 +344,7 @@ function initJadwalGuru() {
     };
 
     const itemsCari = () => items.filter(cocokCariItem);
+    const timelineCari = () => timelineItems.filter(cocokCariItem);
 
     const simpanTampilan = () => {
         try {
@@ -334,11 +490,15 @@ function initJadwalGuru() {
     };
 
     const terapkanFilterDaftar = () => {
-        const hari = elemen('[data-list-hari]', root)?.value ?? '';
-        const kelas = elemen('[data-list-kelas]', root)?.value ?? '';
-        const cari = adminSearch ? state.cari : normalTeks(elemen('[data-list-search]', root)?.value ?? '');
+        const panelDaftar = elemen('[data-view-panel="daftar"]', root) ?? root;
+        const hari = elemen('[data-list-hari]', panelDaftar)?.value ?? '';
+        const kelas = elemen('[data-list-kelas]', panelDaftar)?.value ?? '';
+        const cari = adminSearch ? state.cari : normalTeks(elemen('[data-list-search]', panelDaftar)?.value ?? '');
 
-        daftarElemen('[data-list-row]', root).forEach((baris) => {
+        // Filter klien ini hanya untuk daftar interaktif pada panel Daftar.
+        // Tabel Admin utama memakai pagination/filter server dan juga punya
+        // data-list-row, tetapi tidak memiliki atribut filter klien seperti hari/kelas.
+        daftarElemen('[data-list-row]', panelDaftar).forEach((baris) => {
             const statusCocok = state.filter === 'semua' || baris.dataset.status === state.filter;
             const hariCocok = hari === '' || baris.dataset.hari === hari;
             const kelasCocok = kelas === '' || baris.dataset.kelasKey === kelas;
@@ -348,20 +508,20 @@ function initJadwalGuru() {
             baris.hidden = !(statusCocok && hariCocok && kelasCocok && cariCocok);
         });
 
-        daftarElemen('[data-day-group]', root).forEach((grup) => {
+        daftarElemen('[data-day-group]', panelDaftar).forEach((grup) => {
             const adaBaris = daftarElemen('[data-list-row]', grup).some((baris) => !baris.hidden);
             grup.hidden = !adaBaris;
         });
 
-        daftarElemen('[data-list-filter]', root).forEach((tombol) => {
+        daftarElemen('[data-list-filter]', panelDaftar).forEach((tombol) => {
             const aktif = tombol.dataset.listFilter === state.filter;
             tombol.setAttribute('aria-pressed', aktif ? 'true' : 'false');
             tombol.style.outline = aktif ? '2px solid rgba(26,107,219,.28)' : '';
         });
 
-        const kosongDaftar = elemen('[data-cari-kosong]', root);
+        const kosongDaftar = elemen('[data-cari-kosong]', panelDaftar);
         if (kosongDaftar) {
-            const adaBaris = daftarElemen('[data-list-row]', root).some((baris) => !baris.hidden);
+            const adaBaris = daftarElemen('[data-list-row]', panelDaftar).some((baris) => !baris.hidden);
             kosongDaftar.hidden = !adminSearch || cari === '' || adaBaris;
         }
     };
@@ -438,7 +598,7 @@ function initJadwalGuru() {
 
     const perbaruiLive = (hariFokus) => {
         const sekarang = menitDari(state.jam);
-        const semuaItem = itemsCari();
+        const semuaItem = timelineCari();
         const itemHariIni = semuaItem
             .filter((item) => item.hari === root.dataset.hariIni)
             .sort((a, b) => menitDari(a.mulai) - menitDari(b.mulai));
@@ -537,11 +697,11 @@ function initJadwalGuru() {
         fill.dataset.ringkasanFill = '';
         track.append(fill);
 
-        const jumlah = document.createElement('span');
-        jumlah.className = 'jg-ringkasan-jumlah';
-        jumlah.dataset.ringkasanJumlah = '';
+        const selesai = document.createElement('span');
+        selesai.className = 'jg-ringkasan-selesai';
+        selesai.dataset.ringkasanSelesai = '';
 
-        baris.append(label, track, jumlah);
+        baris.append(label, track, selesai);
         return baris;
     };
 
@@ -550,14 +710,18 @@ function initJadwalGuru() {
         if (!kartu) return;
 
         try {
-            const itemHari = itemsCari().filter((item) => item.hari === hariFokus);
+            const itemHari = timelineCari().filter((item) => item.hari === hariFokus);
             const total = itemHari.length;
-            const jumlahKelas = new Set(itemHari.map((item) => item.rombel_key).filter(Boolean)).size;
+            const kelasUtama = root.dataset.sudutPandang === 'kelas';
+            const jumlahKelas = kelasUtama
+                ? new Set(itemHari.map((item) => item.mapel_id ?? item.mapel).filter(Boolean)).size
+                : new Set(itemHari.map((item) => item.rombel_key).filter(Boolean)).size;
             const jumlahRuang = new Set(itemHari
                 .map((item) => String(item.ruang ?? '').trim())
                 .filter(Boolean)).size;
 
             setTeks(elemen('[data-ringkasan-total]', kartu), total);
+            setTeks(elemen('[data-ringkasan-kelas-label]', kartu), kelasUtama ? 'Mata Pelajaran' : 'Kelas Terjadwal');
             setTeks(elemen('[data-ringkasan-kelas]', kartu), jumlahKelas);
             setTeks(elemen('[data-ringkasan-ruang]', kartu), jumlahRuang);
             setTeks(elemen('[data-ringkasan-badge]', kartu), `${total} Sesi`);
@@ -609,11 +773,23 @@ function initJadwalGuru() {
                     const labelSesi = daftarSesi
                         .map((sesi) => String(sesi.mulai ?? '').slice(0, 5))
                         .filter(Boolean);
+                    const jamSelesai = new Map();
+                    daftarSesi.forEach((sesi) => {
+                        const mulai = String(sesi.mulai ?? '').slice(0, 5);
+                        const selesai = String(sesi.selesai ?? '').slice(0, 5);
+                        if (mulai !== '' && selesai !== '' && !jamSelesai.has(mulai)) {
+                            jamSelesai.set(mulai, selesai);
+                        }
+                    });
                     const jumlahPerWaktu = new Map();
                     itemHari.forEach((item) => {
                         const waktu = String(item.mulai ?? '').slice(0, 5);
                         if (waktu === '') return;
                         if (!labelSesi.includes(waktu)) labelSesi.push(waktu);
+                        const selesaiItem = String(item.selesai ?? '').slice(0, 5);
+                        if (selesaiItem !== '' && !jamSelesai.has(waktu)) {
+                            jamSelesai.set(waktu, selesaiItem);
+                        }
                         jumlahPerWaktu.set(waktu, (jumlahPerWaktu.get(waktu) ?? 0) + 1);
                     });
                     labelSesi.sort();
@@ -629,9 +805,10 @@ function initJadwalGuru() {
                         chart.append(baris);
 
                         const jumlah = jumlahPerWaktu.get(waktu) ?? 0;
-                        baris.title = `${waktu} · ${jumlah} sesi`;
+                        const selesai = jamSelesai.get(waktu) ?? '--:--';
+                        baris.title = `${waktu} – ${selesai}`;
                         setTeks(elemen('[data-ringkasan-waktu]', baris), waktu);
-                        setTeks(elemen('[data-ringkasan-jumlah]', baris), jumlah);
+                        setTeks(elemen('[data-ringkasan-selesai]', baris), selesai);
                         const fill = elemen('[data-ringkasan-fill]', baris);
                         if (fill) fill.style.width = `${jumlah > 0 ? Math.round(jumlah / maks * 100) : 0}%`;
                     });
@@ -766,7 +943,7 @@ function initJadwalGuru() {
             const pilihHari = elemen('[data-list-hari]', root);
             if (pilihHari && hariAktif.includes(state.hariFokus)) pilihHari.value = state.hariFokus;
         }
-        const itemFokus = itemsCari().filter((item) => item.hari === state.hariFokus);
+        const itemFokus = timelineCari().filter((item) => item.hari === state.hariFokus);
         setTeks(elemen('[data-mobile-count]', root), itemFokus.length);
         const perlu = itemFokus.filter((item) => item.perlu_disesuaikan).length;
         setTeks(elemen('[data-mobile-perlu]', root), perlu);
@@ -787,15 +964,22 @@ function initJadwalGuru() {
             terisi.set(String(item.sesi_id), nama);
         });
 
+        const rentang = rentangOperasional[formHari];
+
         daftarElemen('[data-sesi-pilih]', form).forEach((tombol) => {
             const pemilik = terisi.get(String(tombol.dataset.id));
             const dipilih = String(formSesi?.value ?? '') === String(tombol.dataset.id);
-            tombol.disabled = root.dataset.role === 'admin' ? false : Boolean(pemilik);
+            const luarOperasional = Boolean(rentang && rentang.mulai && rentang.selesai
+                && (String(tombol.dataset.mulai ?? '') < String(rentang.mulai)
+                    || String(tombol.dataset.selesai ?? '') > String(rentang.selesai)));
+            tombol.disabled = luarOperasional || (root.dataset.role === 'admin' ? false : Boolean(pemilik));
             tombol.setAttribute('aria-pressed', dipilih ? 'true' : 'false');
             const status = elemen('[data-sesi-status]', tombol);
             if (status) {
-                status.textContent = pemilik ? `Terisi · ${pemilik}` : (dipilih ? 'Dipilih' : 'Kosong');
-                status.style.color = pemilik ? '#8A98AC' : '#0F6B3C';
+                status.textContent = luarOperasional
+                    ? 'Di luar jam operasional'
+                    : (pemilik ? `Terisi · ${pemilik}` : (dipilih ? 'Dipilih' : 'Kosong'));
+                status.style.color = luarOperasional || pemilik ? '#8A98AC' : '#0F6B3C';
             }
         });
     };
@@ -814,40 +998,240 @@ function initJadwalGuru() {
         return node;
     };
 
-    const terapkanRekomendasi = (nilai = {}) => {
+    const aturPesanRuang = (pesan = '', jenis = 'muted') => {
+        if (!form) return;
+        const info = elemen('[data-ruang-status]', form);
+        if (!info) return;
+        info.classList.remove('text-[#A3261C]', 'text-[#7A4300]', 'jg-muted');
+        if (!pesan) {
+            info.textContent = '';
+            info.classList.add('hidden');
+            return;
+        }
+        info.textContent = pesan;
+        info.classList.add(jenis === 'error' ? 'text-[#A3261C]' : (jenis === 'warning' ? 'text-[#7A4300]' : 'jg-muted'));
+        info.classList.remove('hidden');
+    };
+
+    const terapkanDaftarRuangan = (daftar, { slotLengkap = false, targetRoomId = '' } = {}) => {
+        if (!form || !Array.isArray(daftar)) return;
+        const select = elemen('#jadwal-ruang', form);
+        if (!select) return;
+
+        const pilihanSekarang = String(targetRoomId || state.roomIdPilihan || select.value || '');
+        const pilihanLamaDom = select.value;
+        let adaTersedia = false;
+        let itemTerpilih = null;
+
+        select.replaceChildren(new Option('Tanpa ruangan', ''));
+
+        daftar.forEach((item) => {
+            const idStr = String(item.id ?? '');
+            if (!idStr) return;
+            const adalahPilihan = pilihanSekarang !== '' && pilihanSekarang === idStr;
+
+            if (item.tersedia) {
+                select.add(new Option(String(item.kode ?? ''), idStr));
+                adaTersedia = true;
+                if (adalahPilihan) itemTerpilih = item;
+                return;
+            }
+
+            if (adalahPilihan) {
+                const suffix = item.status_ketersediaan === 'nonaktif'
+                    ? ' (Nonaktif · tidak dapat digunakan)'
+                    : ` (Bentrok${item.konflik_ringkas ? ` · ${item.konflik_ringkas}` : ''})`;
+                select.add(new Option(`${item.kode ?? ''}${suffix}`, idStr));
+                itemTerpilih = item;
+            }
+        });
+
+        const opsiValid = [...select.options].some((opt) => opt.value === pilihanSekarang);
+        select.value = opsiValid ? pilihanSekarang : '';
+        state.roomIdPilihan = select.value;
+
+        if (itemTerpilih && itemTerpilih.status_ketersediaan === 'nonaktif') {
+            aturPesanRuang(
+                `Ruangan ${itemTerpilih.kode} berstatus Nonaktif dan tidak dapat digunakan. Pilih ruangan aktif yang tersedia.`,
+                'error',
+            );
+        } else if (itemTerpilih && itemTerpilih.status_ketersediaan === 'bentrok') {
+            aturPesanRuang(
+                `Ruangan ${itemTerpilih.kode} sedang digunakan${itemTerpilih.konflik_ringkas ? ` (${itemTerpilih.konflik_ringkas})` : ''} pada waktu ini. Pilih ruangan lain.`,
+                'error',
+            );
+        } else if (slotLengkap && !adaTersedia) {
+            aturPesanRuang('Tidak ada ruangan aktif yang tersedia pada hari dan sesi ini.', 'warning');
+        } else if (!slotLengkap) {
+            aturPesanRuang('Pilih hari dan sesi untuk menyaring ketersediaan ruangan secara langsung.', 'muted');
+        } else {
+            aturPesanRuang('');
+        }
+
+        if (select.value !== pilihanLamaDom) {
+            window.saskansaChange?.refresh?.(form);
+        }
+    };
+
+    const muatRuanganTersedia = async () => {
+        if (!form || !intentUrl) return;
+        const select = elemen('#jadwal-ruang', form);
+        if (!select) return;
+
+        const token = ++state.ruangToken;
+        state.ruangMemuat = true;
+        const hari = elemen('#jadwal-hari', form)?.value ?? '';
+        const sesiId = elemen('#jadwal-sesi', form)?.value ?? '';
+        const targetRoomId = String(select.value || state.roomIdPilihan || '');
+        const body = new FormData();
+        body.set('intent', 'ruangan-tersedia');
+        body.set('tahun_ajaran', root.dataset.tahunAjaran ?? '');
+        body.set('semester', root.dataset.semester ?? '');
+        if (hari) body.set('hari', hari);
+        if (sesiId) body.set('sesi_id', sesiId);
+        if (targetRoomId) body.set('room_id', targetRoomId);
+        const jadwalId = Number.parseInt(form.dataset.jadwalId || '0', 10);
+        if (Number.isInteger(jadwalId) && jadwalId > 0) body.set('jadwal_id', String(jadwalId));
+
+        aturPesanRuang('Memeriksa ketersediaan ruangan…', 'muted');
+
+        try {
+            const respons = await fetch(intentUrl, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': csrf,
+                },
+                body,
+            });
+            const hasil = await respons.json().catch(() => null);
+            if (token !== state.ruangToken) return;
+            if (!respons.ok || hasil?.status !== 'success' || !Array.isArray(hasil?.data?.ruangan)) {
+                aturPesanRuang('Gagal memuat ketersediaan ruangan. Periksa koneksi lalu coba lagi.', 'error');
+                return;
+            }
+            terapkanDaftarRuangan(hasil.data.ruangan, {
+                slotLengkap: Boolean(hasil.data.slot_lengkap),
+                targetRoomId,
+            });
+        } catch {
+            if (token !== state.ruangToken) return;
+            aturPesanRuang('Gagal terhubung ke server untuk memuat ruangan.', 'error');
+        } finally {
+            if (token === state.ruangToken) state.ruangMemuat = false;
+        }
+    };
+
+    const terapkanRekomendasi = async (nilai = {}) => {
+        let slotBerubah = false;
         if (nilai.sesi_id !== undefined && nilai.sesi_id !== null) {
             elemen('#jadwal-sesi', form).value = String(nilai.sesi_id);
             aturSesiTerisi();
+            slotBerubah = true;
         }
-        if (nilai.ruang !== undefined && nilai.ruang !== null) {
-            elemen('#jadwal-ruang', form).value = String(nilai.ruang);
+        if (nilai.room_id !== undefined && nilai.room_id !== null) {
+            const roomIdBaru = String(nilai.room_id);
+            state.roomIdPilihan = roomIdBaru;
+            const select = elemen('#jadwal-ruang', form);
+            if (select) {
+                if (![...select.options].some((opt) => opt.value === roomIdBaru)) {
+                    await muatRuanganTersedia();
+                }
+                select.value = roomIdBaru;
+            }
+        } else if (slotBerubah) {
+            await muatRuanganTersedia();
         }
         window.saskansaChange?.refresh?.(form);
+        window.saskansaKelasSelector?.refresh?.(form);
         cekBentrok();
     };
 
-    const aturCheck = ({ aman = true, judul = 'Pemeriksaan bentrok', pesan = '', ringkasan = '', pemeriksaan = [], konflik = [], rekomendasi = [] }) => {
+    const aturCheck = ({ aman = false, status = 'idle', judul = '', pesan = '', ringkasan = '', pemeriksaan = [], konflik = [], rekomendasi = [] }) => {
         const panel = elemen('[data-check-panel]', form);
         if (!panel) return;
-        const sukses = aman;
-        panel.style.borderColor = sukses ? '#B7E4C7' : '#F3B7B1';
-        panel.style.background = sukses ? '#E0F6EA' : '#FDECEC';
-        setTeks(elemen('[data-check-judul]', panel), judul);
-        setTeks(elemen('[data-check-pesan]', panel), pesan);
+        const statusDiizinkan = ['idle', 'loading', 'success', 'warning', 'conflict', 'error'].includes(status)
+            ? status
+            : 'warning';
+        const labelsStatus = {
+            idle: 'Menunggu data',
+            loading: 'Memeriksa…',
+            success: 'Tidak ada bentrok',
+            warning: 'Perlu perhatian',
+            conflict: 'Bentrok terdeteksi',
+            error: 'Pemeriksaan gagal',
+        };
+        panel.dataset.checkState = statusDiizinkan;
+        setTeks(elemen('[data-check-state-label]', panel), judul || labelsStatus[statusDiizinkan]);
+        setTeks(elemen('[data-check-pesan]', panel), statusDiizinkan === 'success' ? 'Jadwal aman untuk disimpan' : pesan);
+
         const ringkasanEl = elemen('[data-check-ringkasan]', panel);
-        setTeks(ringkasanEl, ringkasan);
-        if (ringkasanEl) ringkasanEl.classList.toggle('hidden', ringkasan === '');
-        const detail = elemen('[data-check-detail]', panel);
-        if (detail) {
-            detail.replaceChildren();
-            pemeriksaan.forEach((item) => {
-                const baris = buatElemen('li', 'flex items-center gap-1.5 font-semibold');
-                baris.style.color = item.aman ? '#0F6B3C' : '#A3261C';
-                baris.append(buatElemen('span', '', item.aman ? '✓' : '×'), buatElemen('span', '', item.label));
-                detail.append(baris);
-            });
-            detail.classList.toggle('hidden', pemeriksaan.length === 0);
+        const bagianRingkasan = String(ringkasan ?? '').split('·').map((bagian) => bagian.trim()).filter(Boolean);
+        const ringkasanAktif = bagianRingkasan.length >= 3;
+        const sesiDipilihId = elemen('#jadwal-sesi', form)?.value ?? '';
+        const sesiDipilih = daftarSesi.find((item) => String(item.id) === String(sesiDipilihId));
+        const rentangServer = bagianRingkasan[2] ?? '';
+        const waktuServer = rentangServer.match(/((?:[01]\d|2[0-3]):[0-5]\d)\s*[–-]\s*((?:[01]\d|2[0-3]):[0-5]\d)/);
+        const waktuMulai = waktuServer?.[1] ?? (rentangServer === '' ? sesiDipilih?.mulai : '');
+        const waktuSelesai = waktuServer?.[2] ?? (rentangServer === '' ? sesiDipilih?.selesai : '');
+        const rentangWaktu = waktuServer
+            ? `${waktuMulai}–${waktuSelesai}`
+            : (rentangServer || (waktuMulai && waktuSelesai ? `${waktuMulai}–${waktuSelesai}` : ''));
+        const durasi = durasiJamPelajaran(waktuMulai, waktuSelesai);
+        if (ringkasanEl) ringkasanEl.classList.toggle('hidden', !ringkasanAktif);
+        if (ringkasanAktif) {
+            setTeks(elemen('[data-check-hari]', panel), bagianRingkasan[0] ?? '');
+            setTeks(elemen('[data-check-sesi]', panel), bagianRingkasan[1] ?? '');
+            setTeks(elemen('[data-check-jam]', panel), rentangWaktu);
+            const durasiEl = elemen('[data-check-durasi]', panel);
+            setTeks(durasiEl, durasi);
+            if (durasiEl) durasiEl.classList.toggle('hidden', durasi === '');
+        } else {
+            const durasiEl = elemen('[data-check-durasi]', panel);
+            setTeks(durasiEl, '');
+            if (durasiEl) durasiEl.classList.add('hidden');
         }
+
+        const daftarJenisPemeriksaan = [
+            { key: 'guru', berhasil: 'Bebas' },
+            { key: 'ruang', berhasil: 'Tersedia' },
+            { key: 'kelas', berhasil: 'Aman' },
+        ];
+        let berhasil = 0;
+        daftarJenisPemeriksaan.forEach((jenis, index) => {
+            const hasil = pemeriksaan.find((item) => item?.key === jenis.key) ?? pemeriksaan[index];
+            const kartu = elemen(`[data-check-card="${jenis.key}"]`, panel);
+            const nilai = elemen(`[data-check-result="${jenis.key}"]`, panel);
+            const ikon = elemen(`[data-check-mark="${jenis.key}"]`, panel);
+            const statusHasil = hasil?.status ?? (!hasil
+                ? 'idle'
+                : (hasil.aman === true ? 'success' : (hasil.aman === false ? 'conflict' : 'idle')));
+            const stateKartu = ['success', 'conflict', 'invalid', 'error'].includes(statusHasil)
+                ? statusHasil
+                : 'idle';
+            if (hasil?.aman === true) berhasil++;
+            if (kartu) kartu.dataset.checkCardState = stateKartu;
+            const teksStatus = hasil?.status_label
+                || (!hasil
+                    ? 'Menunggu'
+                    : (hasil.aman === true ? jenis.berhasil : (hasil.aman === false ? 'Bentrok' : 'Belum dipilih')));
+            if (nilai) setTeks(nilai, teksStatus);
+            if (ikon) {
+                ikon.dataset.checkMarkState = stateKartu;
+                ikon.setAttribute('aria-label', `${hasil?.label ?? jenis.key}: ${teksStatus}`);
+            }
+        });
+
+        const jumlahPemeriksaan = daftarJenisPemeriksaan.length;
+        const persenProgres = Math.round((berhasil / jumlahPemeriksaan) * 100);
+        setTeks(elemen('[data-check-progress-label]', panel), `${berhasil} dari ${jumlahPemeriksaan} pemeriksaan berhasil`);
+        setTeks(elemen('[data-check-progress-percent]', panel), `${persenProgres}%`);
+        const progressbar = elemen('[data-check-progressbar]', panel);
+        if (progressbar) progressbar.setAttribute('aria-valuenow', String(berhasil));
+        const progress = elemen('[data-check-progress]', panel);
+        if (progress) progress.style.width = `${persenProgres}%`;
+
         const konflikEl = elemen('[data-check-konflik]', panel);
         if (konflikEl) {
             konflikEl.replaceChildren();
@@ -882,13 +1266,13 @@ function initJadwalGuru() {
             });
         }
         if (rekomendasiWrap) rekomendasiWrap.classList.toggle('hidden', !Array.isArray(rekomendasi) || rekomendasi.length === 0);
-        const ikon = elemen('[data-check-icon]', panel);
-        if (ikon) ikon.style.color = sukses ? '#0F6B3C' : '#A3261C';
+        const ikonHeader = elemen('[data-check-icon-wrap]', panel);
+        if (ikonHeader) ikonHeader.dataset.checkIconState = statusDiizinkan;
         const pengubahJadwal = window.saskansaChange?.get?.(form);
-        if (pengubahJadwal) window.saskansaChange.valid(form, sukses);
+        if (pengubahJadwal) window.saskansaChange.valid(form, aman === true);
         if (form?.dataset.mode !== 'edit' || !pengubahJadwal) {
             daftarElemen('[data-simpan-utama], [data-simpan-lagi]', root).forEach((tombol) => {
-                tombol.disabled = !sukses;
+                tombol.disabled = aman !== true;
             });
         }
     };
@@ -896,25 +1280,66 @@ function initJadwalGuru() {
     const cekBentrok = () => {
         if (!form || !storeUrl) return;
         window.clearTimeout(state.cekTimer);
+        const token = ++state.cekToken;
+        aturCheck({
+            aman: false,
+            status: 'loading',
+            pesan: 'Pemeriksaan guru, ruangan, dan kelas sedang berlangsung.',
+            pemeriksaan: [],
+            konflik: [],
+            rekomendasi: [],
+        });
         state.cekTimer = window.setTimeout(async () => {
             const hari = elemen('#jadwal-hari', form)?.value ?? '';
             const sesiId = elemen('#jadwal-sesi', form)?.value ?? '';
             const rombel = elemen('#jadwal-rombel', form)?.value ?? '';
-            const ruang = elemen('#jadwal-ruang', form)?.value.trim() ?? '';
-
-            if (!hari || !sesiId || !rombel) {
+            const guruId = elemen('#jadwal-guru', form)?.value ?? '';
+            const roomId = elemen('#jadwal-ruang', form)?.value ?? '';
+            if (!hari || !sesiId || !rombel || !guruId) {
                 aturCheck({
-                    judul: 'Pemeriksaan bentrok',
-                    pesan: 'Pilih hari, kelas, dan sesi untuk memeriksa bentrok. Ruang opsional, tetapi tetap dicek bila diisi.',
+                    aman: false,
+                    status: 'idle',
+                    judul: 'Menunggu data',
+                    pesan: 'Pilih hari, sesi, guru, dan kelas terlebih dahulu untuk memeriksa bentrok.',
+                    pemeriksaan: [
+                        { key: 'guru', label: 'Guru', aman: null, status: 'idle', status_label: guruId ? 'Belum diperiksa' : 'Belum dipilih' },
+                        { key: 'ruang', label: 'Ruangan', aman: null, status: 'idle', status_label: roomId ? 'Belum diperiksa' : 'Belum dipilih' },
+                        { key: 'kelas', label: 'Kelas', aman: null, status: 'idle', status_label: rombel ? 'Belum diperiksa' : 'Belum dipilih' },
+                    ],
                 });
                 return;
             }
 
-            const token = ++state.cekToken;
+            if (root.dataset.sudutPandang === 'guru') {
+                const mapelId = String(elemen('#jadwal-mapel', form)?.value ?? '');
+                const pasanganValid = !state.penugasanMemuat && state.penugasanAktif.some((item) =>
+                    item.rombel === rombel && String(item.mapel_id) === mapelId);
+                if (!pasanganValid) {
+                    aturCheck({
+                        aman: false,
+                        status: 'warning',
+                        judul: 'Perlu penugasan valid',
+                        pesan: 'Pilih kelas dan mata pelajaran yang sesuai dengan penugasan guru untuk memeriksa bentrok.',
+                        pemeriksaan: [
+                            { key: 'guru', label: 'Guru', aman: null, status: 'idle', status_label: 'Belum diperiksa' },
+                            { key: 'ruang', label: 'Ruangan', aman: null, status: 'idle', status_label: roomId ? 'Belum diperiksa' : 'Belum dipilih' },
+                            { key: 'kelas', label: 'Kelas', aman: null, status: 'idle', status_label: 'Belum diperiksa' },
+                        ],
+                    });
+                    return;
+                }
+            }
+
             const sesi = daftarSesi.find((item) => String(item.id) === String(sesiId));
             const data = new FormData(form);
+            // Form edit membawa _method=PUT untuk submit form. Pemeriksaan ini
+            // tetap POST ke endpoint intent; jangan biarkan method spoofing
+            // mengubah URL /intent menjadi route PUT /{jadwal}.
+            data.delete('_method');
             data.set('intent', 'cek-bentrok');
-            data.set('jadwal_id', form.dataset.jadwalId || '0');
+            const jadwalId = Number.parseInt(form.dataset.jadwalId || '0', 10);
+            if (Number.isInteger(jadwalId) && jadwalId > 0) data.set('jadwal_id', String(jadwalId));
+            else data.delete('jadwal_id');
             data.set('sesi_label', sesi ? `Sesi ${sesi.nama}` : 'Sesi —');
 
             try {
@@ -931,60 +1356,317 @@ function initJadwalGuru() {
                 if (token !== state.cekToken) return;
                 if (!respons.ok || hasil?.status !== 'success') {
                     aturCheck({
-                        aman: true,
-                        judul: 'Pemeriksaan belum tersedia',
-                        pesan: pesanGalat(hasil, 'Bentrok tidak dapat diperiksa saat ini. Jadwal tetap dapat disimpan.'),
+                        aman: false,
+                        status: 'error',
+                        judul: 'Pemeriksaan gagal',
+                        pesan: pesanGalat(hasil, 'Pemeriksaan bentrok gagal. Coba lagi sebelum menyimpan.'),
+                        pemeriksaan: [
+                            { key: 'guru', label: 'Guru', aman: null, status: 'error', status_label: 'Gagal diperiksa' },
+                            { key: 'ruang', label: 'Ruangan', aman: null, status: 'error', status_label: 'Gagal diperiksa' },
+                            { key: 'kelas', label: 'Kelas', aman: null, status: 'error', status_label: 'Gagal diperiksa' },
+                        ],
                     });
                     return;
                 }
+                const hasilCek = hasil.data ?? {};
+                const pemeriksaan = Array.isArray(hasilCek.pemeriksaan) ? hasilCek.pemeriksaan : [];
+                const konflik = Array.isArray(hasilCek.konflik) ? hasilCek.konflik : [];
+                if (Array.isArray(hasilCek.ruangan_tersedia) && !state.ruangMemuat) {
+                    terapkanDaftarRuangan(hasilCek.ruangan_tersedia, {
+                        slotLengkap: Boolean(hari && sesiId),
+                        targetRoomId: String(elemen('#jadwal-ruang', form)?.value || ''),
+                    });
+                }
+                const adaKonflikAtauTidakValid = pemeriksaan.some((item) => item.aman === false) || konflik.length > 0;
+                const ruanganBelumDipilih = Boolean(hasilCek.ruangan_belum_dipilih)
+                    || pemeriksaan.some((item) => item?.key === 'ruang' && item?.status === 'idle');
+                const semuaAman = hasilCek.aman === true && !adaKonflikAtauTidakValid;
+                const status = adaKonflikAtauTidakValid
+                    ? 'conflict'
+                    : (!semuaAman || ruanganBelumDipilih ? 'warning' : 'success');
+                const judul = status === 'success'
+                    ? 'Tidak ada bentrok'
+                    : (status === 'conflict'
+                        ? 'Bentrok terdeteksi'
+                        : (ruanganBelumDipilih && semuaAman ? 'Sebagian diperiksa' : 'Perlu perhatian'));
                 aturCheck({
-                    aman: hasil.data.aman,
-                    judul: hasil.data.aman ? 'Tidak ada bentrok' : 'Bentrok terdeteksi',
-                    pesan: hasil.data.pesan,
-                    ringkasan: hasil.data.ringkasan,
-                    pemeriksaan: hasil.data.pemeriksaan ?? [],
-                    konflik: hasil.data.konflik ?? [],
-                    rekomendasi: hasil.data.rekomendasi ?? [],
+                    aman: semuaAman,
+                    status,
+                    judul,
+                    pesan: hasilCek.pesan ?? 'Hasil pemeriksaan belum lengkap.',
+                    ringkasan: hasilCek.ringkasan ?? '',
+                    pemeriksaan,
+                    konflik,
+                    rekomendasi: hasilCek.rekomendasi ?? [],
                 });
             } catch {
                 if (token !== state.cekToken) return;
                 aturCheck({
-                    aman: true,
-                    judul: 'Pemeriksaan belum tersedia',
-                    pesan: 'Tidak dapat terhubung ke server. Jadwal tetap dapat disimpan.',
+                    aman: false,
+                    status: 'error',
+                    judul: 'Pemeriksaan gagal',
+                    pesan: 'Tidak dapat terhubung ke server untuk memeriksa bentrok. Coba lagi sebelum menyimpan.',
+                    pemeriksaan: [
+                        { key: 'guru', label: 'Guru', aman: null, status: 'error', status_label: 'Gagal diperiksa' },
+                        { key: 'ruang', label: 'Ruangan', aman: null, status: 'error', status_label: 'Gagal diperiksa' },
+                        { key: 'kelas', label: 'Kelas', aman: null, status: 'error', status_label: 'Gagal diperiksa' },
+                    ],
                 });
             }
         }, 250);
     };
 
-    const sinkronMapel = () => {
+    const daftarPenugasanTerpilih = () => {
+        if (root.dataset.sudutPandang === 'guru') return state.penugasanAktif;
+        const guru = elemen('#jadwal-guru', form);
+        if (!guru) return [];
+        try {
+            const penugasan = JSON.parse(guru.selectedOptions[0]?.dataset.penugasan ?? '[]');
+            return Array.isArray(penugasan) ? penugasan : [];
+        } catch {
+            return [];
+        }
+    };
+
+    const sinkronPilihanGuru = () => {
+        if (root.dataset.sudutPandang === 'guru') return;
+        const guru = elemen('#jadwal-guru', form);
+        const rombel = elemen('#jadwal-rombel', form)?.value ?? '';
+        const mapelId = String(elemen('#jadwal-mapel', form)?.value ?? '');
+        if (!guru) return;
+
+        [...guru.options].forEach((option) => {
+            if (!option.value || !rombel) {
+                option.hidden = false;
+                option.disabled = false;
+                return;
+            }
+            let pairs = [];
+            try { pairs = JSON.parse(option.dataset.penugasan ?? '[]'); } catch { pairs = []; }
+            const cocok = pairs.some((item) => String(item.rombel ?? '') === rombel
+                && (!mapelId || String(item.mapel_id ?? '') === mapelId));
+            option.hidden = !cocok;
+            option.disabled = !cocok;
+        });
+
+        if (guru.selectedOptions[0]?.disabled) guru.value = '';
+    };
+
+    const sinkronMapel = ({ prefill = false, mapelNamaTersimpan = '' } = {}) => {
         const rombel = elemen('#jadwal-rombel', form);
-        const opsi = rombel?.selectedOptions[0];
-        if (!opsi?.value) return;
+        const guru = elemen('#jadwal-guru', form);
         const mapelInput = elemen('#jadwal-mapel', form);
         const mapelTampil = elemen('#jadwal-mapel-tampil', form);
-        if (mapelInput && opsi.dataset.mapel) mapelInput.value = opsi.dataset.mapel;
-        if (mapelTampil) mapelTampil.value = String(opsi.textContent).split(' — ')[0].trim();
+        const mapelPilih = elemen('#jadwal-mapel-pilih', form);
+        const pemuat = elemen('[data-mapel-loading]', form);
+        const pesanKosong = elemen('[data-mapel-kosong]', form);
+        const rombelId = rombel?.value ?? '';
+        const guruId = guru?.value ?? '';
+        const mapelSekarang = String(mapelInput?.value ?? '');
+        const namaTersimpan = String(mapelTampil?.value || mapelNamaTersimpan || '');
+        mapelTampil?.classList.remove('hidden');
+        mapelPilih?.classList.add('hidden');
+        const mapelTersimpan = prefill && mapelSekarang !== ''
+            ? { id: mapelSekarang, nama: namaTersimpan !== '' ? namaTersimpan : 'Mata Pelajaran' }
+            : null;
+
+        if (!prefill) {
+            if (mapelInput) mapelInput.value = '';
+            if (mapelTampil) mapelTampil.value = 'Belum ada penugasan';
+        }
+        if (pemuat) pemuat.classList.remove('hidden');
+        if (pesanKosong) pesanKosong.classList.add('hidden');
+
+        if (guruId) {
+            const penugasanGuru = daftarPenugasanTerpilih()
+                .filter((item) => item && String(item.mapel_id ?? '') !== '');
+            const penugasanRombel = rombelId
+                ? penugasanGuru.filter((item) => String(item.rombel ?? '') === rombelId)
+                : penugasanGuru;
+            const daftarMapel = new Map();
+            penugasanRombel.forEach((item) => {
+                const id = String(item.mapel_id);
+                if (!daftarMapel.has(id)) daftarMapel.set(id, String(item.mapel ?? 'Mata Pelajaran'));
+            });
+
+            let cocok = null;
+            if (mapelSekarang && daftarMapel.has(mapelSekarang)) {
+                cocok = { id: mapelSekarang, nama: daftarMapel.get(mapelSekarang) };
+            } else if (rombelId && daftarMapel.size === 1) {
+                const [id, nama] = daftarMapel.entries().next().value;
+                cocok = { id, nama };
+            } else if (root.dataset.sudutPandang !== 'guru' && mapelTersimpan && daftarMapel.has(String(mapelTersimpan.id))) {
+                cocok = mapelTersimpan;
+            }
+
+            if (mapelInput) mapelInput.value = cocok?.id ?? '';
+            if (mapelPilih) {
+                const banyakPilihan = Boolean(rombelId && daftarMapel.size > 1);
+                mapelPilih.replaceChildren(new Option('Pilih mata pelajaran', ''));
+                daftarMapel.forEach((nama, id) => mapelPilih.add(new Option(nama, id)));
+                mapelPilih.value = banyakPilihan ? (cocok?.id ?? '') : '';
+                mapelPilih.classList.toggle('hidden', !banyakPilihan);
+            }
+            mapelTampil?.classList.toggle('hidden', Boolean(rombelId && daftarMapel.size > 1));
+            if (mapelTampil) {
+                mapelTampil.value = cocok?.nama
+                    ?? (root.dataset.sudutPandang !== 'guru' && prefill && mapelSekarang !== '' ? (namaTersimpan || 'Mata Pelajaran') : (rombelId ? 'Belum ada penugasan' : 'Pilih kelas terlebih dahulu'));
+            }
+
+            if (pesanKosong && !cocok) {
+                if (rombelId) {
+                    pesanKosong.textContent = daftarMapel.size > 1
+                        ? 'Ada beberapa mata pelajaran yang ditugaskan pada kelas ini. Periksa penugasan guru sebelum membuat jadwal.'
+                        : 'Penugasan guru belum sesuai. Guru ini belum memiliki penugasan mengajar mata pelajaran pada kelas/rombel ini. Periksa menu Data Guru.';
+                } else if (penugasanGuru.length > 1) {
+                    pesanKosong.textContent = 'Guru memiliki lebih dari satu penugasan. Pilih kelas / rombel terlebih dahulu.';
+                } else {
+                    pesanKosong.textContent = 'Penugasan guru belum sesuai. Guru ini belum memiliki penugasan mengajar mata pelajaran. Periksa menu Data Guru.';
+                }
+                pesanKosong.classList.remove('hidden');
+            }
+        } else if (root.dataset.sudutPandang !== 'guru' && mapelTersimpan) {
+            if (mapelInput) mapelInput.value = mapelTersimpan.id;
+            if (mapelTampil) mapelTampil.value = mapelTersimpan.nama;
+        } else if (pesanKosong) {
+            pesanKosong.textContent = 'Pilih guru pengampu terlebih dahulu.';
+            pesanKosong.classList.remove('hidden');
+        }
+
+        if (pemuat) pemuat.classList.add('hidden');
         window.saskansaChange?.refresh?.(form);
+        window.saskansaKelasSelector?.refresh?.(form);
+        sinkronPilihanGuru();
         cekBentrok();
     };
 
-    const sinkronGuru = () => {
+    const muatPenugasanGuru = async ({ prefill = false } = {}) => {
+        const guru = elemen('#jadwal-guru', form);
+        const rombel = elemen('#jadwal-rombel', form);
+        const mapelInput = elemen('#jadwal-mapel', form);
+        const mapelTampil = elemen('#jadwal-mapel-tampil', form);
+        const pemuat = elemen('[data-mapel-loading]', form);
+        const pesanKelas = elemen('[data-kelas-kosong]', form);
+        if (!guru || !rombel) return;
+
+        const token = ++state.penugasanToken;
+        const guruId = guru.value;
+        const pilihanLama = prefill ? rombel.value : '';
+        const mapelLama = prefill ? String(mapelInput?.value ?? '') : '';
+        state.penugasanMemuat = true;
+        state.penugasanAktif = [];
+        rombel.disabled = true;
+        if (pemuat) pemuat.classList.remove('hidden');
+        if (pesanKelas) {
+            pesanKelas.textContent = 'Memuat kelas dari penugasan guru…';
+            pesanKelas.classList.remove('hidden');
+        }
+        if (!prefill) rombel.value = '';
+        if (mapelInput) mapelInput.value = '';
+        if (mapelTampil) mapelTampil.value = guruId ? 'Memuat penugasan…' : 'Pilih guru terlebih dahulu';
+        daftarElemen('#jadwal-rombel option[value]', form).forEach((option) => {
+            if (option.value !== '') { option.hidden = true; option.disabled = true; }
+        });
+        window.saskansaKelasSelector?.refresh?.(form);
+
+        if (!guruId) {
+            state.penugasanMemuat = false;
+            rombel.disabled = true;
+            if (pemuat) pemuat.classList.add('hidden');
+            if (pesanKelas) {
+                pesanKelas.textContent = 'Pilih guru untuk memuat kelas penugasannya.';
+                pesanKelas.classList.remove('hidden');
+            }
+            sinkronMapel();
+            return;
+        }
+
+        const urlDariOpsi = guru.selectedOptions[0]?.dataset.penugasanUrl;
+        const templateUrl = root.dataset.penugasanUrlTemplate;
+        const url = urlDariOpsi || (templateUrl && guruId
+            ? templateUrl.replace('__ID__', encodeURIComponent(guruId))
+            : '');
+        try {
+            if (!url) throw new Error('URL penugasan guru tidak tersedia pada konfigurasi halaman maupun opsi guru.');
+            const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (!response.ok) throw new Error(`Gagal memuat penugasan (${response.status}).`);
+            const payload = await response.json();
+            if (token !== state.penugasanToken || guru.value !== guruId) return;
+
+            const data = payload?.data ?? {};
+            const mapelNama = new Map((Array.isArray(data.mapel) ? data.mapel : []).map((item) => [String(item.id), String(item.nama ?? 'Mata Pelajaran')]));
+            const kelasOptionById = new Map(daftarElemen('#jadwal-rombel option[data-kelas-id]', form).map((option) => [String(option.dataset.kelasId), option]));
+            const pasangan = [];
+            (Array.isArray(data.penugasan) ? data.penugasan : []).forEach((item) => {
+                const mapelId = String(item.mata_pelajaran_id ?? '');
+                (Array.isArray(item.kelas_ids) ? item.kelas_ids : []).forEach((kelasId) => {
+                    const option = kelasOptionById.get(String(kelasId));
+                    if (option && mapelId) pasangan.push({ rombel: option.value, mapel_id: mapelId, mapel: mapelNama.get(mapelId) ?? 'Mata Pelajaran' });
+                });
+            });
+            state.penugasanAktif = pasangan;
+            const rombelDiampu = new Set(pasangan.map((item) => item.rombel));
+            daftarElemen('#jadwal-rombel option[value]', form).forEach((option) => {
+                if (option.value === '') return;
+                option.hidden = !rombelDiampu.has(option.value);
+                option.disabled = option.hidden;
+            });
+            rombel.disabled = rombelDiampu.size === 0;
+            if (pilihanLama && rombelDiampu.has(pilihanLama)) rombel.value = pilihanLama;
+            else rombel.value = '';
+            const pasanganLama = pasangan.find((item) => item.rombel === rombel.value && String(item.mapel_id) === mapelLama);
+            if (pasanganLama && mapelInput) mapelInput.value = pasanganLama.mapel_id;
+            if (pesanKelas) {
+                pesanKelas.textContent = rombelDiampu.size
+                    ? `${rombelDiampu.size} kelas tersedia sesuai penugasan guru.`
+                    : 'Guru ini belum memiliki penugasan kelas. Atur melalui Data Guru → Penugasan Mengajar.';
+                pesanKelas.classList.toggle('hidden', rombelDiampu.size > 0);
+            }
+        } catch (error) {
+            if (token !== state.penugasanToken) return;
+            state.penugasanAktif = [];
+            rombel.value = '';
+            rombel.disabled = true;
+            if (pesanKelas) {
+                pesanKelas.textContent = 'Penugasan guru gagal dimuat. Periksa koneksi lalu pilih guru kembali.';
+                pesanKelas.classList.remove('hidden');
+            }
+            console.error('Gagal memuat penugasan guru untuk jadwal:', error);
+        } finally {
+            if (token === state.penugasanToken) {
+                state.penugasanMemuat = false;
+                if (pemuat) pemuat.classList.add('hidden');
+                window.saskansaKelasSelector?.refresh?.(form);
+                sinkronMapel({ prefill, mapelNamaTersimpan: mapelTampil?.value ?? '' });
+            }
+        }
+    };
+
+    const sinkronGuru = ({ prefill = false } = {}) => {
         const guru = elemen('#jadwal-guru', form);
         if (!guru) return;
 
-        daftarElemen('#jadwal-rombel option[data-guru]', form).forEach((opsi) => {
-            opsi.hidden = opsi.dataset.guru !== '' && opsi.dataset.guru !== guru.value;
-            opsi.disabled = opsi.hidden;
-        });
-
         const rombel = elemen('#jadwal-rombel', form);
-        if (rombel && rombel.selectedOptions[0]?.hidden) {
+        if (root.dataset.sudutPandang === 'guru') {
+            muatPenugasanGuru({ prefill });
+            return;
+        } else {
+            daftarElemen('#jadwal-rombel option[data-guru]', form).forEach((opsi) => {
+                opsi.hidden = opsi.dataset.guru !== '' && opsi.dataset.guru !== guru.value;
+                opsi.disabled = opsi.hidden;
+            });
+        }
+
+        if (!prefill && rombel && rombel.selectedOptions[0]?.hidden) {
             rombel.value = '';
         }
 
-        sinkronMapel();
+        sinkronMapel({
+            prefill,
+            mapelNamaTersimpan: elemen('#jadwal-mapel-tampil', form)?.value ?? '',
+        });
         window.saskansaChange?.refresh?.(form);
+        window.saskansaKelasSelector?.refresh?.(form);
     };
 
     const bukaForm = (mode, data = {}) => {
@@ -1013,7 +1695,7 @@ function initJadwalGuru() {
         const guruId = data.guruId ?? (bukaDariOld ? root.dataset.oldGuruId : '') ?? item?.guru_id ?? root.dataset.guruAwalId ?? '';
         const hari = data.hari ?? item?.hari ?? state.hariFokus ?? hariAktif[0] ?? '';
         const rombel = data.rombel ?? (bukaDariOld ? root.dataset.oldRombel : '') ?? (item ? `${item.kelas}|${item.jurusan}` : '');
-        const ruang = data.ruang ?? item?.ruang ?? '';
+        const roomId = data.roomId ?? item?.room_id ?? '';
         const sesiId = data.sesiId ?? item?.sesi_id ?? '';
         const mapelId = data.mapel ?? (bukaDariOld ? root.dataset.oldMapelId : '') ?? item?.mapel_id ?? root.dataset.mapelAwalId ?? '';
         const mapelNama = data.mapelNama ?? item?.mapel ?? root.dataset.mapelAwalNama ?? 'Mata Pelajaran';
@@ -1022,7 +1704,9 @@ function initJadwalGuru() {
         if (inputGuru) inputGuru.value = String(guruId);
         elemen('#jadwal-hari', form).value = hari;
         elemen('#jadwal-rombel', form).value = rombel;
-        elemen('#jadwal-ruang', form).value = ruang;
+        state.roomIdPilihan = roomId === null || roomId === undefined ? '' : String(roomId);
+        const selectRuang = elemen('#jadwal-ruang', form);
+        if (selectRuang) selectRuang.value = [...selectRuang.options].some((o) => o.value === state.roomIdPilihan) ? state.roomIdPilihan : '';
         elemen('#jadwal-sesi', form).value = sesiId === null ? '' : String(sesiId);
         elemen('#jadwal-mapel', form).value = String(mapelId);
         elemen('#jadwal-mapel-tampil', form).value = String(mapelNama);
@@ -1031,7 +1715,7 @@ function initJadwalGuru() {
         setTeks(elemen('#jadwal-modal-title', overlayForm), edit ? 'Ubah jadwal mengajar' : 'Tambah jadwal mengajar');
         setTeks(elemen('[data-label-simpan]', root), edit ? 'Simpan perubahan' : 'Simpan jadwal');
         aturHariTerpilih();
-        sinkronGuru();
+        sinkronGuru({ prefill: edit });
         aturSesiTerisi();
         if (edit && window.saskansaChange?.bind) {
             const perubahanJadwal = window.saskansaChange.bind(form, {
@@ -1039,8 +1723,10 @@ function initJadwalGuru() {
                 sources: () => ({
                     hari: elemen('#jadwal-hari', form)?.value ?? '',
                     sesi_id: elemen('#jadwal-sesi', form)?.value ?? '',
+                    rombel: elemen('#jadwal-rombel', form)?.value ?? '',
                     mata_pelajaran_id: elemen('#jadwal-mapel', form)?.value ?? '',
                     guru_id: elemen('#jadwal-guru', form)?.value ?? '',
+                    room_id: elemen('#jadwal-ruang', form)?.value ?? '',
                 }),
                 always: false,
             });
@@ -1052,11 +1738,12 @@ function initJadwalGuru() {
             window.saskansaChange?.busy?.(form, false);
         }
         aturCheck({
+            aman: false,
             judul: 'Pemeriksaan bentrok',
-            pesan: 'Pilih hari, kelas, ruang, dan sesi untuk memeriksa bentrok secara langsung.',
+            pesan: 'Pilih hari, sesi, guru, kelas, dan ruangan untuk memeriksa bentrok secara langsung.',
         });
         bukaOverlay(overlayForm);
-        cekBentrok();
+        muatRuanganTersedia().finally(() => cekBentrok());
     };
 
     const hitungPerubahan = () => {
@@ -1094,6 +1781,27 @@ function initJadwalGuru() {
             throw new Error(pesanGalat(hasil, pesanBawaan));
         }
         return hasil;
+    };
+
+    const publikasikanJadwal = async (jadwalId = 0) => {
+        if (!intentUrl) return;
+
+        const data = new FormData();
+        data.set('intent', jadwalId > 0 ? 'publikasikan' : 'publikasikan-semua');
+        data.set('tahun_ajaran', root.dataset.tahunAjaran ?? '');
+        data.set('semester', root.dataset.semester ?? '');
+        if (root.dataset.rombel) data.set('rombel', root.dataset.rombel);
+        if (jadwalId > 0) data.set('jadwal_id', String(jadwalId));
+
+        try {
+            window.saskansaLoading?.show?.('Memublikasikan jadwal...');
+            await kirimIntent(data, 'Publikasi jadwal gagal.');
+            window.location.reload();
+        } catch (error) {
+            notifikasi(pesanGalat(error, 'Publikasi jadwal gagal.'), false);
+        } finally {
+            window.saskansaLoading?.hide?.();
+        }
     };
 
     const selesaiPerubahan = (pesan) => {
@@ -1444,20 +2152,16 @@ function initJadwalGuru() {
 
     const gagalEkspor = (pesan) => {
         if (window.Swal) {
-            window.Swal.fire({
-                icon: 'error',
-                title: 'Gagal Mengunduh',
-                text: pesan,
-                confirmButtonText: 'Coba Lagi',
-            });
+            window.Swal.fire({ icon: 'error', title: 'Gagal Mengunduh', text: pesan });
             return;
         }
-        window.alert(pesan);
+        window.alert(`Gagal Mengunduh: ${pesan}`);
     };
 
     const tombolEkspor = elemen('[data-ekspor]', root);
     const labelEkspor = elemen('[data-ekspor-label]', tombolEkspor ?? root);
     const labelEksporAwal = labelEkspor?.textContent.trim() || 'Export Excel';
+    let stateEkspor = 'idle';
     let timerEkspor = null;
 
     const perbaruiUrlCari = (nilai) => {
@@ -1494,6 +2198,7 @@ function initJadwalGuru() {
 
     const aturEkspor = (state, teks) => {
         window.clearTimeout(timerEkspor);
+        stateEkspor = state;
         if (!tombolEkspor) return;
         tombolEkspor.dataset.state = state;
         tombolEkspor.disabled = state === 'muat';
@@ -1501,8 +2206,8 @@ function initJadwalGuru() {
     };
 
     const jalankanEkspor = async () => {
-        if (tombolEkspor?.dataset.state === 'muat') return;
-        aturEkspor('muat', 'Menyiapkan...');
+        if (stateEkspor === 'muat') return;
+        aturEkspor('muat', 'Menyiapkan…');
 
         try {
             const respons = await fetch(tombolEkspor?.dataset.exportUrl ?? '', {
@@ -1516,21 +2221,16 @@ function initJadwalGuru() {
             const tipe = respons.headers.get('Content-Type') ?? '';
 
             if (!respons.ok || !tipe.includes('spreadsheet')) {
-                let pesan = 'Export Excel gagal. Silakan coba lagi.';
-                if (tipe.includes('application/json')) {
-                    const data = await respons.json().catch(() => null);
-                    if (data?.message) pesan = data.message;
-                } else if (respons.status === 401 || respons.status === 419) {
-                    pesan = 'Sesi Anda sudah habis. Muat ulang halaman lalu coba lagi.';
-                } else if (respons.status === 403) {
-                    pesan = 'Anda tidak punya akses untuk mengunduh data ini.';
-                }
-                throw new Error(pesan);
+                throw new Error(
+                    respons.status === 403
+                        ? 'Anda tidak punya akses untuk mengunduh data ini.'
+                        : 'Sesi Anda sudah habis. Muat ulang halaman lalu coba lagi.'
+                );
             }
 
             unduhBlobEkspor(await respons.blob(), namaBerkasEkspor(respons.headers.get('Content-Disposition')));
-            const total = respons.headers.get('X-Total-Jadwal');
-            aturEkspor('sukses', total && Number(total) > 0 ? `${total} jadwal diunduh` : 'Unduh selesai');
+            const total = Number(respons.headers.get('X-Total-Jadwal') || 0);
+            aturEkspor('sukses', total > 0 ? `${total} jadwal diunduh` : 'Tidak ada jadwal');
             timerEkspor = window.setTimeout(() => aturEkspor('idle', labelEksporAwal), 2400);
         } catch (galat) {
             aturEkspor('idle', labelEksporAwal);
@@ -1565,6 +2265,38 @@ function initJadwalGuru() {
     daftarElemen('[data-filter-kelas], [data-filter-status]', root).forEach((select) => {
         select.addEventListener('change', terapkanFilterGrid);
     });
+    elemen('[data-reset-grid-filters]', root)?.addEventListener('click', () => {
+        const kelas = elemen('[data-filter-kelas]', root);
+        const status = elemen('[data-filter-status]', root);
+        const sesiKosong = elemen('[data-toggle-empty-session]', root);
+
+        if (kelas) {
+            kelas.value = '';
+            kelas.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (status) {
+            status.value = '';
+            status.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (sesiKosong) {
+            sesiKosong.checked = false;
+            sesiKosong.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    });
+    elemen('[data-filter-reset]', root)?.addEventListener('click', (event) => {
+        event.preventDefault();
+        const url = new URL(event.currentTarget.href || window.location.href, window.location.origin);
+        const tahun = elemen('input[name="tahun_ajaran"]', root)?.value
+            ?? url.searchParams.get('tahun_ajaran') ?? '';
+        const semester = elemen('input[name="semester"]', root)?.value
+            ?? url.searchParams.get('semester') ?? '';
+        const param = new URLSearchParams();
+        if (tahun) param.set('tahun_ajaran', tahun);
+        if (semester) param.set('semester', semester);
+        if (state.view) param.set('view', state.view);
+        url.search = param.toString();
+        window.location.assign(url.toString());
+    });
     elemen('[data-toggle-empty-session]', root)?.addEventListener('change', (event) => {
         state.tampilkanKosong = event.target.checked;
         terapkanSesiKosong();
@@ -1577,6 +2309,12 @@ function initJadwalGuru() {
     });
     daftarElemen('[data-list-hari], [data-list-kelas]', root).forEach((select) => {
         select.addEventListener('change', terapkanFilterDaftar);
+    });
+    document.addEventListener('saskansa:pagination:updated', (event) => {
+        const region = event.detail?.region;
+        if (region && root.contains(region)) {
+            terapkanFilterDaftar();
+        }
     });
     if (adminSearch) {
         daftarElemen('[data-cari]', root).forEach((input) => {
@@ -1694,6 +2432,20 @@ function initJadwalGuru() {
     });
 
     root.addEventListener('click', (event) => {
+        const publikasiSemua = event.target.closest('[data-publikasikan-semua]');
+        if (publikasiSemua) {
+            event.preventDefault();
+            if (!publikasiSemua.disabled) publikasikanJadwal();
+            return;
+        }
+
+        const publikasi = event.target.closest('[data-publikasikan-jadwal]');
+        if (publikasi) {
+            event.preventDefault();
+            publikasikanJadwal(Number(publikasi.dataset.id ?? 0));
+            return;
+        }
+
         const edit = event.target.closest('[data-edit-jadwal-trigger]');
         if (edit) {
             event.preventDefault();
@@ -1702,12 +2454,14 @@ function initJadwalGuru() {
             const waktuTersimpan = String(item.tersimpan ?? '').split('–');
             bukaForm('edit', {
                 id: item.id,
+                guruId: edit.dataset.guruId || item.guru_id || '',
                 hari: item.hari,
                 mapel: item.mapel_id,
                 mapelNama: item.mapel,
                 rombel: `${item.kelas}|${item.jurusan}`,
                 sesiId: item.sesi_id,
                 ruang: item.ruang,
+                roomId: item.room_id,
                 jamLama: item.tersimpan,
                 mulai: waktuTersimpan[0] ?? '',
                 selesai: waktuTersimpan[1] ?? '',
@@ -1736,9 +2490,13 @@ function initJadwalGuru() {
     });
 
     if (form) {
+        let menungguKonfirmasi = false;
+        let sedangMenyimpan = false;
+
         elemen('#jadwal-hari', form)?.addEventListener('change', () => {
             aturHariTerpilih();
             aturSesiTerisi();
+            muatRuanganTersedia();
             cekBentrok();
         });
         daftarElemen('[data-hari-pilih]', form).forEach((tombol) => {
@@ -1747,6 +2505,8 @@ function initJadwalGuru() {
                 aturHariTerpilih();
                 aturSesiTerisi();
                 window.saskansaChange?.refresh?.(form);
+                window.saskansaKelasSelector?.refresh?.(form);
+                muatRuanganTersedia();
                 cekBentrok();
             });
         });
@@ -1756,25 +2516,81 @@ function initJadwalGuru() {
                 elemen('#jadwal-sesi', form).value = tombol.dataset.id;
                 aturSesiTerisi();
                 window.saskansaChange?.refresh?.(form);
+                window.saskansaKelasSelector?.refresh?.(form);
+                muatRuanganTersedia();
                 cekBentrok();
             });
         });
-        elemen('#jadwal-guru', form)?.addEventListener('change', sinkronGuru);
-        elemen('#jadwal-rombel', form)?.addEventListener('change', sinkronMapel);
-        elemen('#jadwal-ruang', form)?.addEventListener('input', cekBentrok);
-        form.addEventListener('submit', () => {
-            const label = elemen('[data-label-simpan]', root);
-            if (label) label.textContent = 'Menyimpan...';
-            const tombolSimpan = daftarElemen('[data-simpan-utama], [data-simpan-lagi]', root);
-            tombolSimpan.forEach((tombol) => {
-                tombol.dataset.loading = '1';
-            });
-            if (window.saskansaChange?.get?.(form)) {
-                window.saskansaChange.busy(form, true);
-            } else {
+        elemen('#jadwal-guru', form)?.addEventListener('change', () => sinkronGuru());
+        elemen('#jadwal-rombel', form)?.addEventListener('change', () => {
+            if (root.dataset.sudutPandang !== 'guru') {
+                const mapelInput = elemen('#jadwal-mapel', form);
+                if (mapelInput) mapelInput.value = '';
+                sinkronPilihanGuru();
+            }
+            sinkronMapel();
+        });
+        elemen('#jadwal-mapel-pilih', form)?.addEventListener('change', (event) => {
+            const select = event.currentTarget;
+            const hidden = elemen('#jadwal-mapel', form);
+            const tampil = elemen('#jadwal-mapel-tampil', form);
+            if (hidden) hidden.value = select.value;
+            const pilihan = select.selectedOptions[0];
+            if (tampil && pilihan?.value) tampil.value = pilihan.textContent;
+            sinkronPilihanGuru();
+            window.saskansaChange?.refresh?.(form);
+            cekBentrok();
+        });
+        elemen('#jadwal-ruang', form)?.addEventListener('change', (event) => {
+            state.roomIdPilihan = String(event.currentTarget.value ?? '');
+            muatRuanganTersedia();
+            cekBentrok();
+        });
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (root.dataset.sudutPandang === 'guru') {
+                const rombel = elemen('#jadwal-rombel', form)?.value ?? '';
+                const mapelId = String(elemen('#jadwal-mapel', form)?.value ?? '');
+                const pasanganValid = state.penugasanAktif.some((item) => item.rombel === rombel && String(item.mapel_id) === mapelId);
+                if (state.penugasanMemuat || !pasanganValid) {
+                    elemen('[data-kelas-kosong]', form)?.classList.remove('hidden');
+                    return;
+                }
+            }
+            if (menungguKonfirmasi || sedangMenyimpan) return;
+
+            const edit = form.dataset.mode === 'edit';
+            if (edit && window.saskansaChange?.get?.(form) && !window.saskansaChange.dirty(form)) {
+                return;
+            }
+
+            menungguKonfirmasi = true;
+            try {
+                const setuju = await mintaKonfirmasiSimpan(
+                    edit ? 'Simpan Perubahan?' : 'Simpan Jadwal?',
+                    edit
+                        ? 'Apakah Anda yakin ingin menyimpan perubahan jadwal pelajaran ini?'
+                        : 'Apakah Anda yakin ingin menyimpan jadwal pelajaran ini?'
+                );
+                if (!setuju) return;
+
+                sedangMenyimpan = true;
+                const label = elemen('[data-label-simpan]', root);
+                if (label) label.textContent = 'Menyimpan...';
+                const tombolSimpan = daftarElemen('[data-simpan-utama], [data-simpan-lagi]', root);
                 tombolSimpan.forEach((tombol) => {
-                    tombol.disabled = true;
+                    tombol.dataset.loading = '1';
                 });
+                if (window.saskansaChange?.get?.(form)) {
+                    window.saskansaChange.busy(form, true);
+                } else {
+                    tombolSimpan.forEach((tombol) => {
+                        tombol.disabled = true;
+                    });
+                }
+                form.submit();
+            } finally {
+                menungguKonfirmasi = false;
             }
         });
     }
@@ -1872,16 +2688,6 @@ function initJadwalGuru() {
         });
     });
 
-    const flash = elemen('[data-flash-toast]', root);
-    if (flash) {
-        const pesan = flash.textContent.replace(/\s+/g, ' ').trim();
-        if (pesan) {
-            if (window.saskansaToast) window.saskansaToast.success(pesan, 'Berhasil');
-            else notifikasi(pesan, true);
-        }
-        flash.remove();
-    }
-
     const topbar = elemen('header.sticky');
     const perbaruiTopbar = () => topbar?.classList.toggle('jg-topbar-scroll', window.scrollY > 4);
     window.addEventListener('scroll', perbaruiTopbar, { passive: true });
@@ -1897,13 +2703,15 @@ function initJadwalGuru() {
     terapkanCariItemLive();
     perbaruiEmptyCari();
     hitungPerubahan();
+    if (form) elemen('[data-kelas-loading]', form)?.remove();
 
     if (root.dataset.bukaModal === '1' && form) {
         bukaForm(root.dataset.modeAwal, {
             id: form.dataset.jadwalId,
+            guruId: root.dataset.guruAwalId || elemen('#jadwal-guru', form)?.value || '',
             hari: elemen('#jadwal-hari', form)?.value,
             rombel: elemen('#jadwal-rombel', form)?.value,
-            ruang: elemen('#jadwal-ruang', form)?.value,
+            roomId: elemen('#jadwal-ruang', form)?.value,
             sesiId: elemen('#jadwal-sesi', form)?.value,
             mapel: elemen('#jadwal-mapel', form)?.value,
             mapelNama: elemen('#jadwal-mapel-tampil', form)?.value,

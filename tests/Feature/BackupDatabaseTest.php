@@ -58,7 +58,7 @@ class BackupDatabaseTest extends TestCase
         $response->assertOk();
 
         $this->assertSame(1, preg_match(
-            '/^\s*const data = (.+);$/m',
+            '/^\s*const data = (\{.*\});$/m',
             (string) $response->getContent(),
             $match
         ), 'Payload backup tidak ditemukan di halaman Backup Database.');

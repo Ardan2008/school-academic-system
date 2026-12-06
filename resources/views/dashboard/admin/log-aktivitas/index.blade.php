@@ -14,6 +14,7 @@
         $tipeBadge = [
             \App\Models\ActivityLog::TIPE_AUTH => 'bg-slate-100 text-slate-700 ring-slate-200',
             \App\Models\ActivityLog::TIPE_PASSWORD => 'bg-violet-50 text-violet-700 ring-violet-200',
+            \App\Models\ActivityLog::TIPE_PROFIL => 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200',
             \App\Models\ActivityLog::TIPE_DATA_GURU => 'bg-emerald-50 text-emerald-700 ring-emerald-200',
             \App\Models\ActivityLog::TIPE_DATA_SISWA => 'bg-amber-50 text-amber-700 ring-amber-200',
             \App\Models\ActivityLog::TIPE_DATA_KELAS => 'bg-sky-50 text-sky-700 ring-sky-200',
@@ -24,12 +25,13 @@
             \App\Models\ActivityLog::TIPE_KENDALA_AKUN => 'bg-teal-50 text-teal-700 ring-teal-200',
             \App\Models\ActivityLog::TIPE_BACKUP_DATABASE => 'bg-slate-100 text-slate-700 ring-slate-200',
             \App\Models\ActivityLog::TIPE_INPUT_NILAI => 'bg-lime-50 text-lime-700 ring-lime-200',
+            \App\Models\ActivityLog::TIPE_JADWAL_PENYESUAIAN => 'bg-primary-50 text-primary-70 ring-primary-50',
         ];
 
         $adaFilter = $search !== '' || $role !== '' || $tipe !== '' || $dari !== null || $sampai !== null;
     @endphp
 
-    <div class="panel-card overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+    <div class="panel-card overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm" data-pagination-region="log-aktivitas">
         <div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div class="flex min-w-0 items-center gap-3">
                 <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
@@ -49,7 +51,7 @@
             </span>
         </div>
 
-        <form method="GET" action="{{ route('dashboard.admin.log-aktivitas.index') }}"
+        <form method="GET" action="{{ route('dashboard.admin.log-aktivitas.index') }}" data-pagination-filter
               class="border-b border-slate-100 bg-slate-50/40 p-4 sm:p-5">
 
             <div class="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2 xl:grid-cols-12">
@@ -139,7 +141,7 @@
                     </button>
 
                     @if ($dari !== null || $sampai !== null)
-                        <a href="{{ $tanggalResetUrl }}"
+                        <a href="{{ $tanggalResetUrl }}" data-pagination-filter
                            title="Hapus filter tanggal"
                            class="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200 active:scale-[.98]">
                             <x-lucide-calendar-x class="h-4 w-4" />
@@ -148,7 +150,7 @@
                     @endif
 
                     @if ($adaFilter)
-                        <a href="{{ route('dashboard.admin.log-aktivitas.index') }}"
+                        <a href="{{ route('dashboard.admin.log-aktivitas.index') }}" data-pagination-filter
                            title="Reset semua filter"
                            class="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200 active:scale-[.98]">
                             <x-lucide-rotate-ccw class="h-4 w-4" />
@@ -177,7 +179,7 @@
                     @endif
                 </p>
                 @if ($adaFilter)
-                    <a href="{{ route('dashboard.admin.log-aktivitas.index') }}"
+                    <a href="{{ route('dashboard.admin.log-aktivitas.index') }}" data-pagination-filter
                        class="text-xs text-primary-60 underline underline-offset-2 hover:text-primary-70">
                         Hapus semua filter
                     </a>
@@ -212,12 +214,13 @@
                                     </span>
                                 </td>
                                 <td class="px-5 py-3.5">
-                                    <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 {{ $tipeBadge[$log->activity_type] ?? 'bg-slate-100 text-slate-600 ring-slate-200' }}">
-                                        {{ $log->label() }}
+                                    <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 {{ $tipeBadge[$log->activity_type] ?? 'bg-slate-100 text-slate-600 ring-slate-200' }}">
+                                        <x-dynamic-component :component="$log->ikonAktivitas()" class="h-3.5 w-3.5 shrink-0" />
+                                        {{ $log->judulAktivitas() }}
                                     </span>
                                 </td>
-                                <td class="max-w-md px-5 py-3.5 leading-relaxed text-slate-600">
-                                    {{ $log->description }}
+                                <td class="max-w-md px-5 py-3.5 leading-relaxed text-slate-600" title="{{ $log->deskripsiAktivitas() }}">
+                                    {{ $log->deskripsiAktivitas() }}
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-3.5 text-slate-500">
                                     {{ \App\Support\Waktu::lengkap($log->created_at) ?? '-' }}
@@ -246,11 +249,12 @@
                             </span>
                         </div>
                         <div>
-                            <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ring-1 {{ $tipeBadge[$log->activity_type] ?? 'bg-slate-100 text-slate-600 ring-slate-200' }}">
-                                {{ $log->label() }}
+                            <span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 {{ $tipeBadge[$log->activity_type] ?? 'bg-slate-100 text-slate-600 ring-slate-200' }}">
+                                <x-dynamic-component :component="$log->ikonAktivitas()" class="h-3.5 w-3.5 shrink-0" />
+                                {{ $log->judulAktivitas() }}
                             </span>
                         </div>
-                        <p class="text-sm leading-relaxed text-slate-600">{{ $log->description }}</p>
+                        <p class="text-sm leading-relaxed text-slate-600" title="{{ $log->deskripsiAktivitas() }}">{{ $log->deskripsiAktivitas() }}</p>
                     </div>
                 @endforeach
             </div>
@@ -264,7 +268,7 @@
 
 @push('scripts')
 <script>
-document.addEventListener('DOMContentLoaded', () => {
+const pasangBatasTanggal = () => {
     const dari = document.getElementById('dari');
     const sampai = document.getElementById('sampai');
 
@@ -283,6 +287,9 @@ document.addEventListener('DOMContentLoaded', () => {
     dari.addEventListener('change', perbaruiBatasTanggal);
     dari.addEventListener('input', perbaruiBatasTanggal);
     perbaruiBatasTanggal();
-});
+};
+
+document.addEventListener('DOMContentLoaded', pasangBatasTanggal);
+document.addEventListener('saskansa:pagination:updated', pasangBatasTanggal);
 </script>
 @endpush

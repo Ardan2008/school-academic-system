@@ -99,6 +99,23 @@ class InputNilaiController extends Controller
     {
         $guru = $this->guru($request);
 
+        if (is_array($request->input('nilai'))) {
+            $request->merge([
+                'nilai' => collect($request->input('nilai'))
+                    ->map(function ($baris) {
+                        if (! is_array($baris)) {
+                            return $baris;
+                        }
+
+                        return array_merge($baris, [
+                            'nilai' => $this->normalisasiAngkaInput($baris['nilai'] ?? null),
+                            'kkm' => $this->normalisasiAngkaInput($baris['kkm'] ?? null),
+                        ]);
+                    })
+                    ->all(),
+            ]);
+        }
+
         $data = $request->validate([
             'mata_pelajaran_id' => ['required', 'integer', 'exists:mata_pelajaran,id'],
             'tahun_ajaran' => ['required', 'string'],
@@ -293,6 +310,25 @@ class InputNilaiController extends Controller
             );
         }
 
+        $nilaiTersimpan = Nilai::query()
+            ->where('mata_pelajaran_id', $mapel->id)
+            ->where('tahun_ajaran', $tahunAjaran)
+            ->where('semester', $semester)
+            ->whereIn('user_id', $idSiswa)
+            ->get()
+            ->map(fn (Nilai $item) => [
+                'id' => $item->id,
+                'user_id' => $item->user_id,
+                'mata_pelajaran_id' => $item->mata_pelajaran_id,
+                'kelas' => $item->kelas,
+                'jurusan' => $item->jurusan,
+                'tahun_ajaran' => $item->tahun_ajaran,
+                'semester' => $item->semester,
+                'nilai' => $item->nilai,
+                'kkm' => $item->kkm,
+            ])
+            ->values();
+
         return response()->json([
             'status' => 'success',
             'message' => $this->pesanSimpan($mapel, $disimpan, $dihapus),
@@ -304,8 +340,36 @@ class InputNilaiController extends Controller
                 'disimpan' => $disimpan,
                 'dihapus' => $dihapus,
                 'notifikasi_nilai' => $notifikasiTerkirim,
+                'nilai' => $nilaiTersimpan,
             ],
         ]);
+    }
+
+    protected function normalisasiAngkaInput(mixed $nilai): mixed
+    {
+        if ($nilai === null || $nilai === '') {
+            return null;
+        }
+
+        if (is_int($nilai) || is_float($nilai)) {
+            return $nilai;
+        }
+
+        if (! is_string($nilai)) {
+            return $nilai;
+        }
+
+        $teks = trim($nilai);
+
+        if ($teks === '') {
+            return null;
+        }
+
+        if (preg_match('/^-?\d+(?:,\d+)?$/', $teks) === 1) {
+            return str_replace(',', '.', $teks);
+        }
+
+        return $teks;
     }
 
     // Bantuan

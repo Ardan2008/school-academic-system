@@ -13,8 +13,8 @@ class GuruDataSiswaTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Enam siswa supaya tabelnya melewati satu halaman (5 baris per halaman),
-     * sehingga pagination benar-benar teruji.
+     * Enam siswa dipakai untuk pengujian status dan ekspor; pagination diuji
+     * terpisah dengan menambah baris sampai melewati satu halaman.
      */
     protected function siswaBanyak(): void
     {
@@ -48,7 +48,7 @@ class GuruDataSiswaTest extends TestCase
         $response->assertOk();
 
         $this->assertSame(1, preg_match(
-            '/^\s*const '.$variabel.' = (.+);$/m',
+            '/^\s*(?:const|let|var) '.$variabel.' = (.+);$/m',
             $response->getContent(),
             $match
         ), 'Payload '.$variabel.' tidak ditemukan di halaman.');
@@ -60,17 +60,22 @@ class GuruDataSiswaTest extends TestCase
     {
         $this->siswaBanyak();
 
+        foreach (range(6, 10) as $i) {
+            User::factory()->siswa('12-1')->create(['name' => 'Siswa Uji '.$i]);
+        }
+
         $response = $this->actingAs($this->guru(), 'guru')
             ->get(route('dashboard.guru.data-siswa.index'));
 
-        $response->assertOk();
+        $response->assertOk()
+            ->assertSee('data-table-footer', false)
+            ->assertSee('data-pagination-link', false)
+            ->assertSee('Menampilkan 1–10 dari 11 data', false)
+            ->assertSee('siswa-filter-panel', false);
 
-        // Teks "Menampilkan x–y dari z data" ditulis JavaScript, jadi yang bisa
-        // dipastikan di server adalah komponen pagination dan pasangannya.
-        $response->assertSee('data-pagination');
-        $response->assertSee('const perPage = 5;');
-        $response->assertSee('Menampilkan ${from}–${to} dari ${total} ${label}');
-        $response->assertSee('siswa-filter-panel');
+        $payload = $this->payloadHalaman($this->guru(), 'guru', 'dashboard.guru.data-siswa.index', 'siswaData');
+
+        $this->assertCount(10, $payload['rows']);
     }
 
     public function test_status_di_halaman_data_siswa_guru_memakai_label_yang_sama_dengan_admin(): void

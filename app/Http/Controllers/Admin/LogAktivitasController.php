@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Support\AktivitasFormatter;
 use App\Support\Waktu;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -69,6 +70,10 @@ class LogAktivitasController extends Controller
 
         $logs = $query->paginate(10)->withQueryString();
 
+        if ($logs->currentPage() > $logs->lastPage()) {
+            $logs = $query->paginate(10, ['*'], 'page', 1)->withQueryString();
+        }
+
         $tanggalResetQuery = array_filter([
             'search' => $search,
             'role' => $role,
@@ -84,7 +89,9 @@ class LogAktivitasController extends Controller
             'sampai' => $sampai,
             'tanggalError' => $tanggalError,
             'tanggalResetUrl' => route('dashboard.admin.log-aktivitas.index', $tanggalResetQuery),
-            'tipeOptions' => ActivityLog::labels(),
+            'tipeOptions' => collect(ActivityLog::labels())
+                ->map(fn (string $label, string $nilai): string => AktivitasFormatter::label($nilai))
+                ->all(),
         ]);
     }
 

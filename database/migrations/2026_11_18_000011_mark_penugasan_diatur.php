@@ -1,22 +1,22 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
     public function up(): void
     {
-        DB::table('users')
-            ->where('role', 'guru')
-            ->whereExists(function (Builder $query): void {
-                $query->select(DB::raw(1))
-                    ->from('penugasan_mengajar')
-                    ->whereColumn('penugasan_mengajar.guru_id', 'users.id');
-            })
-            ->update(['penugasan_diatur' => true]);
+        // The preceding migration now marks only teachers whose legacy
+        // schedule rows were fully mapped. Re-marking every teacher with any
+        // relation here could hide the unmapped part of a partial assignment.
+        if (! Schema::hasColumn('users', 'penugasan_diatur')) {
+            throw new RuntimeException('Kolom users.penugasan_diatur belum tersedia; jalankan migrasi pembentukan penugasan terlebih dahulu.');
+        }
     }
 
-    public function down(): void {}
+    public function down(): void
+    {
+        // Keep the Admin-reviewed flags on rollback.
+    }
 };

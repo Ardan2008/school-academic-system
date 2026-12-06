@@ -7,6 +7,7 @@ use App\Models\KelasRombel;
 use App\Models\User;
 use App\Services\GuruAkademik;
 use App\Support\Kelas;
+use App\Support\ServerPagination;
 use App\Support\StrukturKelas;
 use App\Support\Waktu;
 use Illuminate\Http\Request;
@@ -20,6 +21,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SiswaController extends Controller
 {
+    use ServerPagination;
+
     public function __construct(private readonly GuruAkademik $akademik) {}
 
     public function index(Request $request)
@@ -30,18 +33,27 @@ class SiswaController extends Controller
         }
 
         $filter = $this->validatedFilter($request);
-        $allSiswa = $this->queryFiltered($guru, $filter);
-        $siswa = $allSiswa->map(fn (User $user) => $this->row($user));
 
-        $count = fn (string $status) => $siswa->where('status', $status)->count();
+        // Cakupan guru tetap dipakai sebelum filter/pagination supaya guru
+        // tidak pernah melihat siswa di luar rombel yang diampunya.
+        $base = $this->querySiswaGuru($guru);
+        $query = $this->terapkanFilter(clone $base, $filter);
+        $paginator = $this->paginateServer($query, $request, 10);
+        $siswa = $paginator->getCollection()->map(fn (User $user) => $this->row($user));
+
+        // Statistik & struktur filter dihitung dari query global (tanpa filter
+        // tabel), bukan dari sepuluh baris pada halaman ini.
+        $count = fn (string $status) => (clone $base)->reorder()->where('status', $status)->count();
 
         return view('dashboard.guru.data-siswa.index', [
             'siswa' => $siswa,
+            'paginator' => $paginator,
+            'filters' => $filter,
             'stats' => [
                 [
                     'key' => 'total',
                     'label' => 'Total Siswa',
-                    'value' => $siswa->count(),
+                    'value' => (clone $base)->reorder()->count(),
                     'icon' => 'lucide-users',
                 ],
                 [
@@ -64,7 +76,7 @@ class SiswaController extends Controller
                 ],
             ],
             'struktur_kelas' => StrukturKelas::dariSiswa(
-                $siswa,
+                (clone $base)->reorder()->get(['jurusan', 'kelas']),
                 KelasRombel::query()->get(['jurusan', 'kelas'])
             ),
             'siswaData' => [
@@ -73,7 +85,6 @@ class SiswaController extends Controller
                 'statuses' => User::STATUSES,
                 'rows' => $siswa->values(),
             ],
-            'filters' => $filter,
         ]);
     }
 
@@ -157,6 +168,91 @@ class SiswaController extends Controller
             'X-Total-Nonaktif' => (string) $siswa->where('status', User::STATUS_NONAKTIF)->count(),
             'X-Total-Lulus' => (string) $siswa->where('status', User::STATUS_LULUS)->count(),
         ]);
+    }
+
+    /**
+     * Query dasar siswa yang boleh dilihat guru. Batasan rombel diterjemahkan
+     * ke SQL supaya berlaku sebelum pagination, bukan setelah data diambil.
+     */
+    protected function querySiswaGuru(User $guru)
+    {
+        $query = User::query()
+            ->where('role', 'siswa')
+            ->orderBy('kelas')
+            ->orderBy('name');
+
+        $kelasList = $this->akademik->kelasDiampu($guru);
+
+        if ($kelasList->isNotEmpty()) {
+            $query->where(function ($builder) use ($kelasList) {
+                foreach ($kelasList as $item) {
+                    $builder->orWhere(function ($b) use ($item) {
+                        $b->where('kelas', (string) $item['kelas']);
+
+                        if (trim((string) ($item['jurusan'] ?? '')) !== '') {
+                            $b->where('jurusan', (string) $item['jurusan']);
+                        }
+                    });
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * Terapkan filter tabel persis seperti queryFiltered(), tetapi di SQL.
+     */
+    protected function terapkanFilter($query, array $filter)
+    {
+        $q = trim($filter['q']);
+
+        if ($filter['status'] !== null) {
+            $query->where('status', $filter['status']);
+        }
+
+        if ($filter['jurusan'] !== null) {
+            $query->where('jurusan', $filter['jurusan']);
+        }
+
+        if ($filter['tingkat'] !== null) {
+            $tingkat = $filter['tingkat'];
+
+            $query->where(function ($builder) use ($tingkat) {
+                $builder->where('kelas', $tingkat)
+                    ->orWhere('kelas', 'like', "{$tingkat}-%");
+            });
+        }
+
+        if ($filter['rombel'] !== null) {
+            $rombel = Kelas::normalize((string) $filter['rombel']);
+
+            if ($filter['rombel_match'] === 'kelas') {
+                $query->where('kelas', $rombel);
+            } else {
+                $nilai = $filter['rombel'];
+
+                $query->where(function ($builder) use ($rombel, $nilai) {
+                    $builder->where('kelas', $rombel)
+                        ->orWhere(function ($b) use ($nilai) {
+                            $b->where('kelas', $nilai)
+                                ->orWhere('kelas', 'like', "{$nilai}-%");
+                        });
+                });
+            }
+        }
+
+        if ($q !== '') {
+            $like = "%{$q}%";
+
+            $query->where(function ($builder) use ($like) {
+                $builder->where('name', 'like', $like)
+                    ->orWhere('nis', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+            });
+        }
+
+        return $query;
     }
 
     protected function queryFiltered(User $guru, array $filter)

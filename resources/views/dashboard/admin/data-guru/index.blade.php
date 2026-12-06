@@ -286,42 +286,17 @@
                     </div>
                 </div>
 
-                <div class="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-4" data-guru-penugasan-section>
-                    <div class="mb-3">
-                        <p class="text-sm font-semibold text-primary-70">Penugasan Mengajar</p>
-                        <p class="mt-0.5 text-xs text-slate-500">Pilih 1 mata pelajaran dan minimal 1 kelas yang diampu guru.</p>
+                <div class="sm:col-span-2">
+                    <label for="gm-penugasan-mapel" class="{{ $gLabel }}">Mata Pelajaran</label>
+                    <div class="relative">
+                        <x-lucide-book-open class="{{ $gIcon }}" />
+                        <select id="gm-penugasan-mapel" data-guru-penugasan-mapel class="{{ $gField }} appearance-none pr-10 text-slate-800">
+                            <option value="">Pilih mata pelajaran</option>
+                        </select>
+                        <x-lucide-chevron-down class="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-primary-60" />
                     </div>
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <div>
-                            <label for="gm-penugasan-mapel" class="{{ $gLabel }}">Mata Pelajaran</label>
-                            <div class="relative">
-                                <x-lucide-book-open class="{{ $gIcon }}" />
-                                <select id="gm-penugasan-mapel" data-guru-penugasan-mapel class="{{ $gField }} appearance-none pr-10 text-slate-800">
-                                    <option value="">Pilih mata pelajaran</option>
-                                </select>
-                                <x-lucide-chevron-down class="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-primary-60" />
-                            </div>
-                            <p data-guru-penugasan-mapel-empty class="mt-1 hidden text-xs text-amber-600">Data mata pelajaran belum tersedia. Tambahkan lewat menu Data Mata Pelajaran.</p>
-                        </div>
-                        <div>
-                            <div class="mb-1.5 flex items-center justify-between gap-2">
-                                <p class="{{ $gLabel }} mb-0">Kelas Diampu</p>
-                                <span data-guru-kelas-count class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-primary-60">0 dipilih</span>
-                            </div>
-                            <div data-guru-kelas-filter class="mb-2 grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
-                                <button type="button" data-filter="semua" class="rounded-md bg-white px-2 py-1.5 text-[11px] font-semibold text-primary-70 shadow-sm">Semua</button>
-                                <button type="button" data-filter="10" class="rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-primary-70">Kelas 10</button>
-                                <button type="button" data-filter="11" class="rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-primary-70">Kelas 11</button>
-                                <button type="button" data-filter="12" class="rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-primary-70">Kelas 12</button>
-                            </div>
-                            <div data-guru-penugasan-kelas class="grid max-h-52 grid-cols-2 gap-2 overflow-y-auto pr-1"></div>
-                            <p data-guru-penugasan-kelas-empty class="mt-1 hidden text-xs text-amber-600">Data kelas belum tersedia. Tambahkan lewat menu Data Kelas.</p>
-                            <div class="mt-3 border-t border-slate-100 pt-3">
-                                <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Kelas Terpilih</p>
-                                <div data-guru-kelas-selected class="flex min-h-7 flex-wrap gap-1.5"></div>
-                            </div>
-                        </div>
-                    </div>
+                    <p data-guru-penugasan-mapel-empty class="mt-1 hidden text-xs text-amber-600">Data mata pelajaran belum tersedia. Tambahkan lewat menu Data Mata Pelajaran.</p>
+                    <p class="mt-1 text-xs text-slate-500">Kelas yang diampu diatur lewat tombol Penugasan Mengajar pada tabel guru.</p>
                 </div>
 
                 <p data-modal-error
@@ -1173,7 +1148,7 @@
                 const daftar = Array.isArray(g.kelas_diampu) ? g.kelas_diampu : [];
 
                 if (daftar.length === 0) {
-                    return '<span class="text-slate-400">—</span>';
+                    return '<span class="text-slate-400">Belum ditugaskan</span>';
                 }
 
                 const badge = (label, judul = '') =>
@@ -1532,6 +1507,7 @@
 
             let mode = 'add';        // 'add' | 'edit'
             let editingId = null;
+            let currentMapelIds = [];
 
             const showError = (msg) => {
                 errorEl.textContent = msg;
@@ -1598,15 +1574,20 @@
             const penugasanMapelSelect = form.querySelector('[data-guru-penugasan-mapel]');
             const penugasanMapelEmpty = form.querySelector('[data-guru-penugasan-mapel-empty]');
             const mapelOptions = Array.isArray(data.mapel_options) ? data.mapel_options : [];
-            const kelasOptions = Array.isArray(data.penugasan_kelas) ? data.penugasan_kelas : [];
             const tingkatKelas = (k) => String(k?.kelas ?? '').split('-')[0].trim();
             const labelKelas = (k) => k?.label || ((k?.jurusan || '-') + ' / ' + (k?.kelas || '-'));
 
-            const createKelasPicker = ({ wrap, filterWrap, selectedWrap, countEl, emptyEl, options, refreshForm }) => {
+            const createKelasPicker = ({ wrap, filterWrap, searchEl, selectedWrap, countEl, emptyEl, options, refreshForm }) => {
                 let selected = new Set();
                 let filter = 'semua';
+                let query = '';
                 const render = () => {
-                    const list = (options || []).filter((k) => filter === 'semua' || tingkatKelas(k) === filter);
+                    const kata = query.trim().toLowerCase();
+                    const list = (options || []).filter((k) => {
+                        if (filter !== 'semua' && tingkatKelas(k) !== filter) return false;
+                        if (!kata) return true;
+                        return `${k.kelas || ''} ${k.jurusan || ''}`.toLowerCase().includes(kata);
+                    });
                     if (wrap) {
                         wrap.innerHTML = list.length ? list.map((k) => {
                             const id = String(k.id); const active = selected.has(id);
@@ -1646,22 +1627,15 @@
                     const btn = e.target.closest('[data-filter]'); if (!btn) return;
                     filter = btn.dataset.filter || 'semua'; render();
                 });
+                searchEl?.addEventListener('input', () => {
+                    query = searchEl.value || ''; render();
+                });
                 return {
                     render,
                     setSelected: (ids = []) => { selected = new Set((ids || []).map((id) => String(id))); render(); },
                     getSelected: () => [...selected].map((id) => Number(id)).filter(Boolean),
                 };
             };
-
-            const guruKelasPicker = createKelasPicker({
-                wrap: form.querySelector('[data-guru-penugasan-kelas]'),
-                filterWrap: form.querySelector('[data-guru-kelas-filter]'),
-                selectedWrap: form.querySelector('[data-guru-kelas-selected]'),
-                countEl: form.querySelector('[data-guru-kelas-count]'),
-                emptyEl: form.querySelector('[data-guru-penugasan-kelas-empty]'),
-                options: kelasOptions,
-                refreshForm: form,
-            });
 
             const fillPenugasanMapel = (selectedId = '') => {
                 penugasanMapelSelect.innerHTML = '<option value="">Pilih mata pelajaran</option>';
@@ -1675,10 +1649,8 @@
                 penugasanMapelEmpty?.classList.toggle('hidden', mapelOptions.length > 0);
             };
 
-            const selectedKelasIds = () => guruKelasPicker.getSelected();
             const setPenugasanFields = (g = null) => {
-                fillPenugasanMapel(g?.mata_pelajaran_id || '');
-                guruKelasPicker.setSelected(g?.kelas_ids || []);
+                fillPenugasanMapel(g?.mata_pelajaran_id || g?.mapel_ids?.[0] || '');
             };
             // g = null → mode tambah, g = objek guru → mode ubah
             const openModal = (g) => {
@@ -1715,12 +1687,12 @@
                     f.status.value = 'Aktif';
                     f.mapel.value = '';
                 }
+                currentMapelIds = g && Array.isArray(g.mapel_ids) ? [...new Set(g.mapel_ids.map((id) => Number(id)).filter(Boolean))] : [];
                 setPenugasanFields(g);
 
                 const perubahanGuru = window.saskansaChange?.bind?.(form, {
                     save: '[data-modal-save]',
                     sources: () => ({
-                        kelas_ids: selectedKelasIds(),
                         mata_pelajaran_id: penugasanMapelSelect.value,
                     }),
                     always: !g,
@@ -2007,19 +1979,20 @@
                 }
 
                 const mataPelajaranId = penugasanMapelSelect.value ? Number(penugasanMapelSelect.value) : null;
-                const kelasIds = selectedKelasIds();
-                if (mataPelajaranId && kelasIds.length === 0) {
-                    showError('Pilih minimal satu kelas untuk mata pelajaran yang dipilih.');
-                    return;
-                }
-                if (!mataPelajaranId && kelasIds.length > 0) {
-                    showError('Pilih mata pelajaran sebelum memilih kelas.');
-                    penugasanMapelSelect.focus();
-                    return;
-                }
+                const mapelIds = [...new Set((mataPelajaranId
+                    ? (mataPelajaranId === currentMapelIds[0] ? currentMapelIds : [mataPelajaranId])
+                    : (isAdd ? [] : currentMapelIds)).map((id) => Number(id)).filter(Boolean))];
 
                 pendingSave = {
-                    payload: { nis, nama, mapel, email, status: f.status.value, password, mata_pelajaran_id: mataPelajaranId, kelas_ids: kelasIds },
+                    payload: {
+                        nis,
+                        nama,
+                        mapel,
+                        mapel_ids: mapelIds,
+                        email,
+                        status: f.status.value,
+                        password,
+                    },
                 };
 
                 openConfirm(isAdd
@@ -2115,8 +2088,6 @@
             const penugasanOverviewScroll = penugasanOverview?.querySelector('[data-penugasan-overview-scroll]');
             const penugasanOverviewSearch = penugasanOverview?.querySelector('[data-penugasan-overview-search]');
             const penugasanOverviewSearchClear = penugasanOverview?.querySelector('[data-penugasan-overview-search-clear]');
-            const tambahPenugasanBtn = penugasanForm.querySelector('[data-penugasan-tambah]');
-            if (tambahPenugasanBtn) tambahPenugasanBtn.remove();
             let penugasanGuru = null;
             let penugasanReturnFocus = null;
             let penugasanOverviewQuery = '';
@@ -2127,6 +2098,7 @@
 
             let penugasanKelasPicker = null;
             let penugasanMapelId = null;
+            let penugasanBaseGroups = [];
             const renderPenugasanModal = (selectedMapelId = '', selectedKelasIds = [], mapelLabel = '') => {
                 penugasanMapelId = selectedMapelId ? Number(selectedMapelId) : null;
                 const noMapel = !penugasanMapelId;
@@ -2151,21 +2123,24 @@
                                         <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 1 1 8 0v3"/></svg>
                                     </span>
                                 </div>
+                                <p data-penugasan-profil-mapel class="mt-1 text-xs font-medium text-primary-70">Mata pelajaran terkunci: ${esc(noMapel ? '-' : mapelTampil)}</p>
                                 <p class="mt-1 text-[11px] text-slate-400">Mata pelajaran ditetapkan dari data guru dan tidak dapat diubah di sini.</p>
-                                ${noMapel ? '<p class="mt-1 text-xs text-amber-600">Guru belum memiliki mata pelajaran. Atur lewat Tambah/Edit Data Guru.</p>' : ''}
+                                ${noMapel ? '<p class="mt-1 text-xs text-amber-600">Mata pelajaran belum ditentukan pada profil guru. Atur lewat Ubah Data Guru.</p>' : ''}
                             </div>
                             <div>
                                 <div class="mb-1.5 flex items-center justify-between gap-2">
                                     <p class="text-sm font-medium text-primary-70">Kelas Diampu</p>
                                     <span data-p-kelas-count class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-primary-60">0 dipilih</span>
                                 </div>
+                                <input type="search" data-p-kelas-search placeholder="Cari kelas atau jurusan" autocomplete="off"
+                                    class="mb-2 h-8 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-primary-60 focus:ring-2 focus:ring-primary-60/20">
                                 <div data-p-kelas-filter class="mb-2 grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
                                     <button type="button" data-filter="semua" class="rounded-md bg-white px-2 py-1.5 text-[11px] font-semibold text-primary-70 shadow-sm">Semua</button>
                                     <button type="button" data-filter="10" class="rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-primary-70">Kelas 10</button>
                                     <button type="button" data-filter="11" class="rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-primary-70">Kelas 11</button>
                                     <button type="button" data-filter="12" class="rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-primary-70">Kelas 12</button>
                                 </div>
-                                <div data-p-kelas-wrap class="grid max-h-52 grid-cols-2 gap-2 overflow-y-auto pr-1"></div>
+                                <div data-p-kelas-wrap class="grid max-h-48 grid-cols-2 gap-2 overflow-y-auto pr-1"></div>
                                 <p data-p-kelas-empty class="mt-1 hidden text-xs text-amber-600">Data kelas belum tersedia. Tambahkan lewat menu Data Kelas.</p>
                                 <div class="mt-3 border-t border-slate-100 pt-3">
                                     <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Kelas Terpilih</p>
@@ -2177,6 +2152,7 @@
                 penugasanKelasPicker = createKelasPicker({
                     wrap: penugasanList.querySelector('[data-p-kelas-wrap]'),
                     filterWrap: penugasanList.querySelector('[data-p-kelas-filter]'),
+                    searchEl: penugasanList.querySelector('[data-p-kelas-search]'),
                     selectedWrap: penugasanList.querySelector('[data-p-kelas-selected]'),
                     countEl: penugasanList.querySelector('[data-p-kelas-count]'),
                     emptyEl: penugasanList.querySelector('[data-p-kelas-empty]'),
@@ -2188,7 +2164,15 @@
 
             const getPenugasanModalPayload = () => {
                 const kelasIds = penugasanKelasPicker ? penugasanKelasPicker.getSelected() : [];
-                return { mata_pelajaran_id: penugasanMapelId ? Number(penugasanMapelId) : null, kelas_ids: kelasIds };
+                const assignments = penugasanBaseGroups
+                    .filter((group) => Number(group.mata_pelajaran_id) !== Number(penugasanMapelId))
+                    .map((group) => ({ mata_pelajaran_id: Number(group.mata_pelajaran_id), kelas_ids: [...group.kelas_ids] }));
+                if (penugasanMapelId && kelasIds.length) assignments.push({ mata_pelajaran_id: Number(penugasanMapelId), kelas_ids: kelasIds });
+                return {
+                    base_assignments: penugasanBaseGroups.map((group) => ({ mata_pelajaran_id: Number(group.mata_pelajaran_id), kelas_ids: [...group.kelas_ids] })),
+                    assignments,
+                    confirm_deletions: true,
+                };
             };
 
             const siapkanPenugasanChange = () => {
@@ -2198,10 +2182,7 @@
                 }
                 const perubahanPenugasan = window.saskansaChange.bind(penugasanForm, {
                     save: '[data-penugasan-simpan]',
-                    sources: () => ({
-                        kelas_ids: penugasanKelasPicker ? penugasanKelasPicker.getSelected() : [],
-                        mata_pelajaran_id: penugasanMapelId ?? '',
-                    }),
+                    sources: () => getPenugasanModalPayload(),
                 });
                 perubahanPenugasan?.busy?.(false);
                 perubahanPenugasan?.snapshot?.();
@@ -2274,7 +2255,7 @@
                     return;
                 }
                 penugasanOverviewList.innerHTML = tersaring.map((g) => {
-                    const mapel = (Array.isArray(g.mapel_list) && g.mapel_list.length) ? g.mapel_list[0] : (g.mapel || '-');
+                    const mapel = (Array.isArray(g.mapel_list) && g.mapel_list.length) ? g.mapel_list.join(', ') : (g.mapel || '-');
                     const kelas = Array.isArray(g.kelas_diampu) ? g.kelas_diampu : [];
                     const kelasBadges = kelas.length
                         ? kelas.slice(0, 2).map((k) => `<span class="inline-flex items-center rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-primary-70">${esc(k.nama || k.kelas || '-')}</span>`).join('')
@@ -2432,11 +2413,17 @@
                     if (!res.ok || !result || result.status !== 'success') throw new Error((result && result.message) || 'Gagal memuat penugasan.');
                     const freshGuru = result.data.guru || g;
                     const idx = rows.findIndex((r) => r.id === freshGuru.id); if (idx >= 0) rows[idx] = freshGuru;
-                    renderPenugasanModal(freshGuru.mata_pelajaran_id || '', freshGuru.kelas_ids || []);
+                    penugasanBaseGroups = Array.isArray(freshGuru.penugasan_groups) ? freshGuru.penugasan_groups : [];
+                    const chosenMapel = penugasanBaseGroups[0]?.mata_pelajaran_id || freshGuru.mapel_ids?.[0] || '';
+                    const chosenGroup = penugasanBaseGroups.find((group) => Number(group.mata_pelajaran_id) === Number(chosenMapel));
+                    renderPenugasanModal(chosenMapel, chosenGroup?.kelas_ids || []);
                     siapkanPenugasanChange();
                 } catch (err) {
                     penugasanPesan(err.message || 'Gagal memuat penugasan. Coba lagi.');
-                    renderPenugasanModal(g.mata_pelajaran_id || '', g.kelas_ids || []);
+                    penugasanBaseGroups = Array.isArray(g.penugasan_groups) ? g.penugasan_groups : [];
+                    const chosenMapel = penugasanBaseGroups[0]?.mata_pelajaran_id || g.mapel_ids?.[0] || '';
+                    const chosenGroup = penugasanBaseGroups.find((group) => Number(group.mata_pelajaran_id) === Number(chosenMapel));
+                    renderPenugasanModal(chosenMapel, chosenGroup?.kelas_ids || []);
                     siapkanPenugasanChange();
                 } finally {
                     penugasanLoading.classList.add('hidden');
@@ -2447,8 +2434,6 @@
                 e.preventDefault();
                 if (!penugasanGuru) return;
                 const payload = getPenugasanModalPayload();
-                if (!payload.mata_pelajaran_id) { penugasanPesan('Mata pelajaran guru belum ditetapkan. Atur lewat Tambah/Edit Data Guru.'); return; }
-                if (payload.kelas_ids.length === 0) { penugasanPesan('Pilih minimal satu kelas untuk guru ini.'); return; }
                 penugasanPesan('');
                 const loading = showLoading('Menyimpan penugasan mengajar...');
                 penugasanSimpan.disabled = true;
@@ -2463,6 +2448,7 @@
                     const saved = result.data.guru;
                     const index = rows.findIndex((r) => r.id === saved.id);
                     if (index >= 0) rows[index] = saved;
+                    penugasanBaseGroups = Array.isArray(saved.penugasan_groups) ? saved.penugasan_groups : [];
                     refreshFilters(); syncBadge(); updateStats(); render();
                     tutupPenugasan();
                     toast(`Penugasan mengajar ${saved.nama} berhasil disimpan.`);

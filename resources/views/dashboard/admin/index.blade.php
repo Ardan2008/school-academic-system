@@ -25,6 +25,8 @@
             return [
                 'judul'    => $a['judul'] ?? '',
                 'detail'   => $a['detail'] ?? '',
+                'tipe_label' => $a['tipe_label'] ?? '',
+                'ikon'     => $a['ikon'] ?? '',
                 'pengguna' => $a['pengguna'] ?? 'Admin',
                 'role'     => $role,
                 'role_label' => $a['role_label'] ?? ucfirst((string) $role),
@@ -36,8 +38,11 @@
 @endphp
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
 
 <style>
+    [data-paginator] [data-table-footer] { display: block !important; }
+
     /* ---------- Scroll Reveal ---------- */
     #dashboard-content.reveal-ready [data-reveal] {
         opacity: 0;
@@ -64,15 +69,6 @@
     #dashboard-content .panel-card:hover {
         box-shadow: 0 10px 26px -16px rgba(15, 23, 42, .18);
         border-color: rgba(148, 163, 184, .3);
-    }
-
-    /* ---------- Paginator body: fade + geser saat ganti halaman ---------- */
-    #dashboard-content [data-body] {
-        transition: opacity .2s ease-in-out, transform .2s ease-in-out;
-    }
-
-    #dashboard-content [data-body].opacity-0 {
-        transform: translateY(4px);
     }
 
     /* ---------- Filter button: ikon berputar saat panel terbuka ---------- */
@@ -197,13 +193,13 @@
                     {{-- text-base di HP agar Safari/iOS tidak zoom otomatis saat fokus --}}
                     <div class="space-y-3">
                         <div>
-                            <div class="relative">
-                                <select id="filter-kelas" data-filter="kelas"
-                                    class="h-10 w-full min-w-0 appearance-none rounded-lg border border-slate-200 bg-slate-50 px-3 pr-8 text-base text-slate-600 focus:border-primary-40 focus:outline-none sm:h-9 sm:text-sm">
-                                    <option value="">Semua Kelas</option>
-                                </select>
-                                <x-lucide-chevron-down class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                            </div>
+                            <label class="sr-only" for="filter-kelas-trigger">Kelas</label>
+                            <x-ui.kelas-selector id="filter-kelas"
+                                                 title=""
+                                                 placeholder="Semua Kelas"
+                                                 wrapper-class="w-full"
+                                                 select-class="h-10 w-full min-w-0 appearance-none rounded-lg border border-slate-200 bg-slate-50 px-3 pr-8 text-base text-slate-600 focus:border-primary-40 focus:outline-none sm:h-9 sm:text-sm"
+                                                 :select-attributes="['data-filter' => 'kelas']" />
                         </div>
 
                         <div>
@@ -440,8 +436,8 @@
                 <div class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 px-4 py-3 text-sm sm:grid-cols-[2rem_minmax(0,1fr)_6rem_4.5rem_9rem] sm:gap-x-3 sm:px-5">
                     <span class="text-slate-500">${no}</span>
                     <div class="min-w-0">
-                        <p class="font-medium text-slate-800">${esc(act.judul)}</p>
-                        <p class="text-xs text-slate-400">${esc(act.detail)}</p>
+                        <p class="font-medium text-slate-800" title="${esc(act.tipe_label || act.judul)}">${esc(act.judul)}</p>
+                        <p class="text-xs text-slate-400" title="${esc(act.detail)}">${esc(act.detail)}</p>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 sm:hidden">
                             <span class="truncate">${esc(act.pengguna)}</span>
                             ${roleBadgeHtml(act, 'shrink-0')}
@@ -455,7 +451,7 @@
                 </div>`,
         };
 
-        // ===== Pagination (dengan fade saat ganti halaman) =====
+        // ===== Pagination =====
         const ACTIVE_CLS = ['bg-primary-60', 'font-semibold', 'text-white'];
         const IDLE_CLS   = ['hover:bg-slate-50'];
 
@@ -474,13 +470,16 @@
             const nextBtn = pag.querySelector('[data-next]');
             const label   = pag.dataset.label || 'data';
 
+            const setNavHidden = (hidden) => {
+                prevBtn.classList.toggle('hidden', hidden);
+                pagesEl.classList.toggle('hidden', hidden);
+                nextBtn.classList.toggle('hidden', hidden);
+            };
+
             const total    = items.length;
             const lastPage = Math.max(1, Math.ceil(total / perPage));
             let page = 1;
-            let timer = null;
             let reservedH = 0;
-
-            body.classList.add('transition-opacity', 'duration-200', 'ease-in-out');
 
             // Tombol halaman dibuat sekali, hanya kelasnya yang diganti; area tap lebih besar di HP.
             const pageBtns = Array.from({ length: lastPage }, (_, i) => {
@@ -529,6 +528,7 @@
                 const from = total === 0 ? 0 : (page - 1) * perPage + 1;
                 const to   = Math.min(page * perPage, total);
                 info.textContent = `Menampilkan ${from}–${to} dari ${total} ${label}`;
+                setNavHidden(lastPage <= 1);
 
                 pageBtns.forEach((btn, i) => {
                     const on = i + 1 === page;
@@ -546,13 +546,7 @@
                 page = n;
                 updateControls();
 
-                // fade out -> ganti isi -> fade in
-                clearTimeout(timer);
-                body.classList.add('opacity-0');
-                timer = setTimeout(() => {
-                    renderBody();
-                    body.classList.remove('opacity-0');
-                }, 200);
+                renderBody();
             }
 
             prevBtn.addEventListener('click', () => goTo(page - 1));
@@ -598,21 +592,26 @@
             const label   = pag.dataset.label || 'notifikasi';
             const perPage = Number(root.dataset.perPage) || 5;
 
+            const setNavHidden = (hidden) => {
+                prevBtn.classList.toggle('hidden', hidden);
+                pagesEl.classList.toggle('hidden', hidden);
+                nextBtn.classList.toggle('hidden', hidden);
+            };
+
             const csrf    = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             const apiUrl  = @json(route('dashboard.notifications.index', 'admin'));
+            const listUrl = apiUrl + '?dashboard=1';
             const readUrl = (id) => apiUrl + '/' + encodeURIComponent(id) + '/read';
 
             const ACTIVE_CLS = ['bg-primary-60', 'font-semibold', 'text-white'];
             const IDLE_CLS   = ['hover:bg-slate-50'];
 
             let items = [];
+            let total = 0;
             let page = 1;
             let lastPage = 1;
-            let timer = null;
             let fetching = false;
             let seq = 0;
-
-            body.classList.add('transition-opacity', 'duration-200', 'ease-in-out');
 
             // Baris notifikasi: titik biru = belum dibaca, titik pucat = sudah dibaca.
             const row = (n) => `
@@ -649,7 +648,8 @@
                 }
 
                 hbody.style.minHeight = '';
-                info.textContent = jenis === 'loading' ? 'Memuat notifikasi\u2026' : (jenis === 'error' ? 'Gagal memuat notifikasi' : `Menampilkan 0\u20130 dari 0 ${label}`);
+                info.textContent = jenis === 'loading' ? 'Memuat notifikasi\u2026' : (jenis === 'error' ? 'Gagal memuat notifikasi' : `Menampilkan 0\u20130 dari ${total} ${label}`);
+                setNavHidden(true);
                 [...pagesEl.children].forEach((btn) => btn.classList.remove(...ACTIVE_CLS));
                 prevBtn.disabled = true;
                 nextBtn.disabled = true;
@@ -695,10 +695,10 @@
             }
 
             function updateControls() {
-                const total = items.length;
-                const from  = total === 0 ? 0 : (page - 1) * perPage + 1;
+                const from = total === 0 ? 0 : (page - 1) * perPage + 1;
                 const to    = Math.min(page * perPage, total);
                 info.textContent = `Menampilkan ${from}\u2013${to} dari ${total} ${label}`;
+                setNavHidden(lastPage <= 1);
 
                 [...pagesEl.children].forEach((btn, i) => {
                     const on = i + 1 === page;
@@ -714,20 +714,11 @@
                 n = Math.max(1, Math.min(lastPage, n));
                 if (n === page) return;
                 page = n;
-                updateControls();
-
-                // fade out -> ganti isi -> fade in
-                clearTimeout(timer);
-                body.classList.add('opacity-0');
-                timer = setTimeout(() => {
-                    renderBody();
-                    body.classList.remove('opacity-0');
-                }, 200);
+                load();
             }
 
-            function applyData(notifications) {
-                // Samakan nama field endpoint (title, message, time, is_read) dengan template baris.
-                items = (notifications || []).map((n) => ({
+            function applyData(payload) {
+                items = (payload.notifications || []).map((n) => ({
                     id: n.id,
                     judul: n.title ?? '',
                     detail: n.message ?? '',
@@ -735,8 +726,9 @@
                     url: n.url || null,
                     is_read: !!n.is_read,
                 }));
-                lastPage = Math.max(1, Math.ceil(items.length / perPage));
-                page = Math.min(page, lastPage);
+                total = Number(payload.total ?? items.length);
+                lastPage = Math.max(1, Number(payload.last_page ?? Math.ceil(total / perPage)));
+                page = Math.min(Number(payload.page ?? page), lastPage);
                 buildPageButtons();
 
                 if (items.length === 0) {
@@ -756,11 +748,11 @@
                 // Indikator memuat hanya tampil saat belum ada data yang bisa ditampilkan.
                 if (items.length === 0) setState('loading');
 
-                fetch(apiUrl, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' })
+                fetch(listUrl + '&page=' + page, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' })
                     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
                     .then((d) => {
                         if (mySeq !== seq) return;
-                        applyData(d.notifications || []);
+                        applyData(d);
                     })
                     .catch(() => {
                         if (mySeq !== seq) return;
@@ -898,7 +890,7 @@
 
             document.addEventListener('click', (e) => {
                 if (filterPanel.dataset.open !== 'true') return;
-                if (filterPanel.contains(e.target) || filterBtn.contains(e.target)) return;
+                if (filterPanel.contains(e.target) || filterBtn.contains(e.target) || e.target.closest?.('[data-ks-panel]')) return;
                 setPanel(false);
             });
 

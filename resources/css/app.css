@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @import "./design-tokens.css";
 @import "./jadwal-guru.css";
+@import "./kelas-selector.css";
 
 /* base */
 @layer base {
@@ -37,12 +38,18 @@
 }
 
 /* -------- SweetAlert2 theme (biru SASKANSA) -------- */
-.swal2-container { z-index: 12000 !important; }
+.swal2-container { z-index: 12000 !important; backdrop-filter: blur(2px); }
 .swal2-popup { border-radius: 16px; box-shadow: 0 20px 45px rgba(15, 23, 42, .18); }
-.swal2-title { font-size: 1.2rem; font-weight: 700; color: #0f172a; }
-.swal2-html-container, .swal2-text { color: #475569; }
-.swal2-actions { gap: .6rem; }
-.swal2-styled.swal2-confirm, .swal2-styled.swal2-cancel { border-radius: 10px; font-weight: 600; padding: .65rem 1.1rem; }
+.swal2-title { font-size: 1.125rem; font-weight: 700; color: #0f172a; }
+.swal2-html-container, .swal2-text { color: #475569; font-size: .925rem; }
+.swal2-actions { gap: .75rem; width: 100%; }
+.swal2-styled.swal2-confirm, .swal2-styled.swal2-cancel { border-radius: 12px; font-weight: 600; padding: .72rem 1rem; margin: 0; }
+.saskansa-swal-confirm-safe { background: #2563eb !important; color: #fff !important; }
+.saskansa-swal-confirm-safe:hover { background: #1d4ed8 !important; }
+.saskansa-swal-confirm-danger { background: #dc2626 !important; color: #fff !important; }
+.saskansa-swal-confirm-danger:hover { background: #b91c1c !important; }
+.saskansa-swal-cancel { background: #fff !important; color: #475569 !important; border: 1px solid #e2e8f0 !important; }
+.saskansa-swal-cancel:hover { background: #f8fafc !important; }
 .swal2-icon.swal2-success { color: #2563eb; border-color: #2563eb; }
 .swal2-icon.swal2-success .swal2-success-ring { border-color: rgba(37, 99, 235, .3); }
 .swal2-icon.swal2-success [class^='swal2-success-line'] { background-color: #2563eb; }
@@ -114,4 +121,66 @@
 @media (prefers-reduced-motion: reduce) {
     .saskansa-toast, .saskansa-toast.is-leaving { animation: none; }
     .saskansa-toast__progress-bar { animation: none; }
+}
+
+/* -------- SASKANSA Pagination & Skeleton Loading -------- */
+.saskansa-skeleton-text {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: middle;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: saskansa-skeleton-shimmer 1.2s ease-in-out infinite;
+}
+
+.saskansa-pagination-skeleton {
+    opacity: 1;
+    transition: opacity 140ms ease;
+    pointer-events: none;
+}
+
+.saskansa-pagination-skeleton-keluar {
+    opacity: 0;
+}
+
+.saskansa-pagination-masuk {
+    animation: saskansa-pagination-masuk 220ms cubic-bezier(.22, 1, .36, 1);
+}
+
+[data-pagination-region][aria-busy="true"] [data-pagination-link],
+[data-pagination-async][aria-busy="true"] [data-pagination-link],
+[data-pagination-async][aria-busy="true"] [data-page],
+[data-pagination-async][aria-busy="true"] [data-prev],
+[data-pagination-async][aria-busy="true"] [data-next] {
+    pointer-events: none;
+    opacity: 0.6;
+    cursor: progress;
+}
+
+[data-pagination-region][aria-busy="true"] .animate-spin,
+[data-pagination-async][aria-busy="true"] .animate-spin,
+[data-hbody][aria-busy="true"] .animate-pulse {
+    animation: none;
+}
+
+@keyframes saskansa-skeleton-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+@keyframes saskansa-pagination-masuk {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .saskansa-skeleton-text,
+    .saskansa-pagination-masuk {
+        animation: none;
+    }
+
+    .saskansa-pagination-skeleton {
+        transition: none;
+    }
 }

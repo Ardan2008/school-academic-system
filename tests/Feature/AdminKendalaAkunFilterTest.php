@@ -160,7 +160,8 @@ class AdminKendalaAkunFilterTest extends TestCase
         $firstPage = $first->viewData('requests');
 
         $this->assertSame(16, $firstPage->total());
-        $this->assertSame(15, $firstPage->count());
+        $this->assertSame(10, $firstPage->perPage());
+        $this->assertSame(10, $firstPage->count());
         $this->assertSame(2, $firstPage->lastPage());
         $this->assertStringContainsString('status=diproses', $firstPage->nextPageUrl());
 
@@ -174,7 +175,7 @@ class AdminKendalaAkunFilterTest extends TestCase
         $secondPage = $second->viewData('requests');
 
         $this->assertSame(16, $secondPage->total());
-        $this->assertSame(1, $secondPage->count());
+        $this->assertSame(6, $secondPage->count());
     }
 
     public function test_status_dan_role_tidak_dikenal_diabaikan(): void
@@ -263,5 +264,18 @@ class AdminKendalaAkunFilterTest extends TestCase
         $this->actingAs(User::factory()->guru()->create())->get($url)->assertForbidden();
         $this->actingAs(User::factory()->siswa('10-1')->create())->get($url)->assertForbidden();
         $this->actingAs($this->admin())->get($url)->assertOk();
+    }
+
+    public function test_halaman_kendala_di_luar_jangkauan_diarahkan_ke_halaman_terakhir(): void
+    {
+        $admin = $this->admin();
+
+        foreach (range(1, 11) as $i) {
+            $this->buatPermintaan(['status' => ItHelpRequest::STATUS_BARU]);
+        }
+
+        $this->actingAs($admin)
+            ->get(route('dashboard.admin.kendala-akun.index', ['page' => 99]))
+            ->assertRedirect(route('dashboard.admin.kendala-akun.index', ['page' => 2]));
     }
 }

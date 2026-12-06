@@ -81,7 +81,7 @@ class SiswaManagementTest extends TestCase
         $response->assertOk();
 
         $this->assertSame(1, preg_match(
-            '/^\s*const data = (.+);$/m',
+            '/^\s*(?:const|let|var) data = (.+);$/m',
             $response->getContent(),
             $match
         ), 'Payload siswa tidak ditemukan di halaman Data Siswa.');
@@ -347,7 +347,7 @@ class SiswaManagementTest extends TestCase
 
         $this->siswaRombel('Rekayasa Perangkat Lunak', ['10-1', '10-2']);
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->get(route('dashboard.admin.data-siswa.index'))
             ->assertOk()
             ->assertSee('id="siswa-filter-jurusan"', false)
@@ -355,10 +355,14 @@ class SiswaManagementTest extends TestCase
             ->assertSee('id="siswa-filter-rombel"', false)
             ->assertSee('Tingkat / Kelas', false)
             ->assertSee('Kelas / Rombel', false)
-            // Tingkat dan rombel terkunci sampai jurusan dipilih.
             ->assertSee('id="siswa-filter-tingkat" data-filter-tingkat disabled', false)
-            ->assertSee('id="siswa-filter-rombel" data-filter-rombel disabled', false)
+            ->assertSee('data-filter-rombel="1"', false)
             ->assertSee('data-filter-summary', false);
+
+        $this->assertMatchesRegularExpression(
+            '/<select id="siswa-filter-rombel"[^>]*\bdisabled\b[^>]*>/',
+            $response->getContent()
+        );
     }
 
     public function test_form_siswa_mengambil_pilihan_jurusan_dari_database(): void

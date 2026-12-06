@@ -4,14 +4,18 @@ namespace App\Services;
 
 use App\Models\JadwalPelajaran;
 use App\Models\KelasRombel as KelasModel;
+use App\Models\Ruangan;
 use App\Models\SesiJamBelajar;
 use App\Models\User;
+use App\Support\Kelas;
 use App\Support\PerbandinganData;
 use App\Support\Periode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator as ValidatorFacade;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class JadwalManajemenService
@@ -20,6 +24,7 @@ class JadwalManajemenService
         private readonly JadwalGuruService $jadwal,
         private readonly GuruAkademik $akademik,
         private readonly JamBelajar $jamBelajar,
+        private readonly JadwalVisibilitasSiswaService $visibilitas,
     ) {}
 
     /**
@@ -47,22 +52,23 @@ class JadwalManajemenService
 
         $validator = ValidatorFacade::make($request->all(), [
             'guru_id' => ['required', 'integer', 'exists:users,id'],
-            'mata_pelajaran_id' => ['required', 'integer', 'exists:mata_pelajaran,id'],
+            'mata_pelajaran_id' => ['sometimes', 'nullable', 'integer', 'exists:mata_pelajaran,id'],
             'rombel' => ['required', 'string', 'max:80'],
-            'hari' => ['required', 'string', 'in:'.implode(',', $hariAktif)],
+            'hari' => ['required', 'string', Rule::in(JadwalPelajaran::HARI)],
             'sesi_id' => ['required', 'integer', 'exists:sesi_jam_belajar,id'],
-            'ruang' => ['nullable', 'string', 'max:40', 'regex:/^[\pL\pN\s\-\.\/]+$/u'],
+            'room_id' => ['nullable', 'integer', 'exists:ruangan,id'],
+            'ruang' => ['nullable', 'string', 'max:120', 'regex:/^[\pL\pN\s\-\.\/]+$/u'],
         ], [
             'guru_id.required' => 'Guru wajib dipilih.',
             'guru_id.exists' => 'Guru tidak ditemukan.',
-            'mata_pelajaran_id.required' => 'Mata pelajaran wajib dipilih.',
+            'mata_pelajaran_id.integer' => 'Mata pelajaran tidak valid.',
             'mata_pelajaran_id.exists' => 'Mata pelajaran tidak ditemukan.',
             'rombel.required' => 'Rombel wajib dipilih.',
             'hari.required' => 'Hari wajib dipilih.',
             'hari.in' => 'Pilih hari yang aktif pada pengaturan jam belajar.',
             'sesi_id.required' => 'Sesi jam pelajaran wajib dipilih.',
             'sesi_id.exists' => 'Sesi jam pelajaran tidak ditemukan.',
-            'ruang.max' => 'Ruang maksimal 40 karakter.',
+            'ruang.max' => 'Kode ruangan maksimal 120 karakter.',
             'ruang.regex' => 'Ruang hanya boleh berisi huruf, angka, spasi, tanda hubung, titik, dan garis miring.',
         ]);
 
@@ -83,8 +89,40 @@ class JadwalManajemenService
                 return;
             }
 
+            $roomId = (int) $request->input('room_id', 0);
+            if ($roomId > 0) {
+                $ruangan = Ruangan::query()->find($roomId);
+                if ($ruangan === null) {
+                    $validator->errors()->add('room_id', 'Ruangan yang dipilih tidak ditemukan.');
+
+                    return;
+                }
+                if ($ruangan->status !== 'Aktif') {
+                    $validator->errors()->add('room_id', "Ruangan {$ruangan->kode} berstatus Nonaktif dan tidak dapat digunakan. Pilih ruangan aktif yang tersedia.");
+
+                    return;
+                }
+                $request->merge(['ruang' => $ruangan->kode]);
+            } elseif ($request->exists('room_id')) {
+                $request->merge(['ruang' => '']);
+            } else {
+                $ruangKode = trim((string) $request->input('ruang', ''));
+                if ($ruangKode !== '') {
+                    $ruangan = Ruangan::query()
+                        ->whereRaw('LOWER(kode) = ?', [mb_strtolower($ruangKode)])
+                        ->first();
+                    if ($ruangan !== null) {
+                        if ($ruangan->status !== 'Aktif') {
+                            $validator->errors()->add('ruang', "Ruangan {$ruangan->kode} berstatus Nonaktif dan tidak dapat digunakan. Pilih ruangan aktif yang tersedia.");
+
+                            return;
+                        }
+                        $request->merge(['room_id' => $ruangan->id, 'ruang' => $ruangan->kode]);
+                    }
+                }
+            }
+
             [$kelas, $jurusan] = $this->jadwal->rombel((string) $request->input('rombel'));
-            $mapelId = (int) $request->input('mata_pelajaran_id');
 
             $rombelAda = KelasModel::query()
                 ->where('kelas', $kelas)
@@ -97,11 +135,53 @@ class JadwalManajemenService
                 return;
             }
 
-            if (! $this->akademik->bolehMengajar($guru, $mapelId, $kelas, $jurusan)) {
-                $validator->errors()->add('mata_pelajaran_id', 'Mata pelajaran ini tidak ditugaskan ke guru pada rombel tersebut.');
+            if (! $this->akademik->sudahDiatur($guru)) {
+                $validator->errors()->add('guru_id', 'Guru belum memiliki penugasan mengajar. Atur melalui Data Guru → Penugasan Mengajar.');
 
                 return;
             }
+
+            $mapelDiminta = $request->input('mata_pelajaran_id');
+            $mapelDimintaId = ($mapelDiminta === null || $mapelDiminta === '') ? 0 : (int) $mapelDiminta;
+            $mapelDitugaskan = $this->akademik->pasanganMapelRombel($guru)
+                ->filter(fn (array $item): bool => $item['kelas'] === Kelas::normalize($kelas)
+                    && ($item['jurusan'] === '' || $item['jurusan'] === trim($jurusan)))
+                ->pluck('mata_pelajaran_id')
+                ->map(fn ($id): int => (int) $id)
+                ->unique()
+                ->values();
+
+            if ($mapelDitugaskan->isEmpty()) {
+                $validator->errors()->add('mata_pelajaran_id', 'Guru belum memiliki penugasan mata pelajaran pada kelas/rombel ini.');
+
+                return;
+            }
+
+            $mapelLamaId = (int) ($jadwal?->mata_pelajaran_id ?? 0);
+            if ($mapelDitugaskan->count() > 1) {
+                $mapelPilihanValid = $mapelDimintaId > 0 && $mapelDitugaskan->contains($mapelDimintaId);
+                $mapelTersimpanMasihValid = $jadwal !== null
+                    && $mapelDitugaskan->contains($mapelLamaId)
+                    && $mapelDimintaId === 0;
+
+                if (! $mapelPilihanValid && ! $mapelTersimpanMasihValid) {
+                    $validator->errors()->add('mata_pelajaran_id', 'Ada beberapa mata pelajaran yang ditugaskan pada kelas ini. Periksa penugasan guru sebelum membuat jadwal.');
+
+                    return;
+                }
+
+                $mapelId = $mapelPilihanValid ? $mapelDimintaId : $mapelLamaId;
+            } else {
+                $mapelId = (int) $mapelDitugaskan->first();
+
+                if ($mapelDimintaId > 0 && $mapelDimintaId !== $mapelId) {
+                    $validator->errors()->add('mata_pelajaran_id', 'Mata pelajaran tidak sesuai dengan penugasan guru pada kelas/rombel ini.');
+
+                    return;
+                }
+            }
+
+            $request->merge(['mata_pelajaran_id' => $mapelId]);
 
             $sesiId = (int) $request->input('sesi_id');
             $sesi = SesiJamBelajar::query()->find($sesiId);
@@ -116,6 +196,13 @@ class JadwalManajemenService
 
             $jamMulai = substr((string) $sesi->jam_mulai, 0, 5);
             $jamSelesai = substr((string) $sesi->jam_selesai, 0, 5);
+            $pesanWaktu = $this->jamBelajar->pesanKesalahanWaktu((string) $request->input('hari'), $jamMulai, $jamSelesai, $konfigurasi);
+
+            if ($pesanWaktu !== null) {
+                $validator->errors()->add('sesi_id', $pesanWaktu);
+
+                return;
+            }
 
             $duplikat = JadwalPelajaran::query()
                 ->where('tahun_ajaran', $periode['tahun_ajaran'])
@@ -143,6 +230,7 @@ class JadwalManajemenService
                 'jam_selesai' => $jamSelesai,
                 'rombel' => $request->input('rombel'),
                 'ruang' => $request->input('ruang'),
+                'room_id' => $request->input('room_id'),
                 'sesi_label' => 'Sesi '.$this->jamBelajar->nomorPelajaran($sesi),
             ], $guru, $jadwal?->id);
 
@@ -152,6 +240,19 @@ class JadwalManajemenService
         });
 
         return $validator;
+    }
+
+    public function peringatanPenugasan(Request $request): string
+    {
+        [$kelas, $jurusan] = $this->jadwal->rombel((string) $request->input('rombel'));
+        $guruId = (int) $request->input('guru_id');
+
+        return $this->visibilitas->alasanPenugasan(
+            $guruId > 0 ? $guruId : null,
+            (int) $request->input('mata_pelajaran_id'),
+            $kelas,
+            $jurusan,
+        );
     }
 
     /**
@@ -175,6 +276,7 @@ class JadwalManajemenService
             'jam_mulai' => substr((string) $sesi->jam_mulai, 0, 5),
             'jam_selesai' => substr((string) $sesi->jam_selesai, 0, 5),
             'ruang' => trim((string) ($data['ruang'] ?? '')),
+            'room_id' => ($data['room_id'] ?? '') !== '' ? (int) $data['room_id'] : null,
             'tahun_ajaran' => $periode['tahun_ajaran'],
             'semester' => $periode['semester'],
         ];
@@ -186,6 +288,7 @@ class JadwalManajemenService
     public function simpan(Request $request, User $guru, User $actor, ?array $periode = null): JadwalPelajaran
     {
         $data = $this->dataJadwal($request->all(), $guru, $periode);
+        $data['status'] = JadwalPelajaran::STATUS_DRAFT;
 
         return DB::transaction(function () use ($data, $actor): JadwalPelajaran {
             $jadwal = JadwalPelajaran::query()->create($data);
@@ -244,6 +347,166 @@ class JadwalManajemenService
 
             $jadwal->delete();
         });
+    }
+
+    /**
+     * @param  array{tahun_ajaran: string, semester: string}  $periode
+     * @return array{jumlah: int}
+     */
+    public function publikasikanSemua(array $periode, User $actor, string $rombel = ''): array
+    {
+        $query = JadwalPelajaran::query()
+            ->where('tahun_ajaran', $periode['tahun_ajaran'])
+            ->where('semester', $periode['semester'])
+            ->where('status', JadwalPelajaran::STATUS_DRAFT);
+
+        if ($rombel !== '') {
+            $bagian = explode('|', $rombel, 2);
+            $kelas = Kelas::normalize(trim($bagian[0] ?? ''));
+            $jurusan = trim($bagian[1] ?? '');
+
+            $query->where('kelas', $kelas)->where('jurusan', $jurusan);
+        }
+
+        $draft = $query->with(['guru', 'mataPelajaran'])->orderBy('id')->get();
+
+        foreach ($draft as $jadwal) {
+            try {
+                $this->validasiPublikasi($jadwal);
+            } catch (ValidationException $exception) {
+                $pesan = 'Jadwal tidak memenuhi syarat.';
+                foreach ($exception->errors() as $daftarPesan) {
+                    $pesan = $daftarPesan[0] ?? $pesan;
+                    break;
+                }
+
+                $identitas = trim(
+                    (string) ($jadwal->mataPelajaran?->nama ?? 'Jadwal').' '.Kelas::normalize((string) $jadwal->kelas),
+                );
+
+                throw ValidationException::withMessages([
+                    'jadwal_id' => 'Publikasi massal dibatalkan. '.$identitas.' tidak memenuhi syarat: '.$pesan,
+                ]);
+            }
+        }
+
+        $jumlah = 0;
+        foreach ($draft as $jadwal) {
+            $this->publikasikan($jadwal, $actor);
+            $jumlah++;
+        }
+
+        return ['jumlah' => $jumlah];
+    }
+
+    public function publikasikan(JadwalPelajaran $jadwal, User $actor): JadwalPelajaran
+    {
+        $periode = [
+            'tahun_ajaran' => (string) $jadwal->tahun_ajaran,
+            'semester' => (string) $jadwal->semester,
+        ];
+
+        return DB::transaction(function () use ($jadwal, $actor, $periode): JadwalPelajaran {
+            $this->kunciHari($periode, (string) $jadwal->hari);
+
+            $terkunci = JadwalPelajaran::query()
+                ->with(['guru', 'mataPelajaran'])
+                ->whereKey($jadwal->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($terkunci === null) {
+                throw ValidationException::withMessages([
+                    'jadwal_id' => 'Jadwal tidak ditemukan atau sudah dihapus.',
+                ]);
+            }
+
+            if ($terkunci->isPublished()) {
+                return $terkunci;
+            }
+
+            $this->validasiPublikasi($terkunci);
+
+            $sebelum = $this->snapshot($terkunci);
+            $terkunci->update([
+                'status' => JadwalPelajaran::STATUS_PUBLISHED,
+                'published_at' => now(),
+                'published_by' => $actor->id,
+            ]);
+            $terkunci->load(['guru', 'mataPelajaran']);
+
+            $this->jadwal->catatPerubahanCrud(
+                $actor,
+                'publikasi',
+                $sebelum,
+                $this->snapshot($terkunci),
+                $terkunci,
+            );
+
+            return $terkunci;
+        });
+    }
+
+    private function validasiPublikasi(JadwalPelajaran $jadwal): void
+    {
+        $konfigurasi = $this->jamBelajar->konfigurasi();
+
+        if (! in_array($jadwal->hari, JadwalPelajaran::HARI, true)) {
+            throw ValidationException::withMessages([
+                'hari' => 'Hari jadwal tidak valid.',
+            ]);
+        }
+
+        $sesi = SesiJamBelajar::query()->find((int) $jadwal->sesi_id);
+
+        if ($sesi === null
+            || $sesi->jenis !== SesiJamBelajar::JENIS_PELAJARAN
+            || (int) $sesi->jam_belajar_konfigurasi_id !== (int) $konfigurasi->id) {
+            throw ValidationException::withMessages([
+                'sesi_id' => 'Sesi jam pelajaran jadwal tidak tersedia.',
+            ]);
+        }
+
+        $jamMulai = substr((string) $jadwal->jam_mulai, 0, 5);
+        $jamSelesai = substr((string) $jadwal->jam_selesai, 0, 5);
+        $pesanWaktu = $this->jamBelajar->pesanKesalahanWaktu((string) $jadwal->hari, $jamMulai, $jamSelesai, $konfigurasi);
+
+        if ($pesanWaktu !== null) {
+            throw ValidationException::withMessages(['sesi_id' => $pesanWaktu]);
+        }
+
+        $cek = $this->jadwal->cekBentrok([
+            'periode' => [
+                'tahun_ajaran' => (string) $jadwal->tahun_ajaran,
+                'semester' => (string) $jadwal->semester,
+            ],
+            'hari' => (string) $jadwal->hari,
+            'rombel' => (string) $jadwal->kelas.'|'.(string) $jadwal->jurusan,
+            'ruang' => (string) $jadwal->ruang,
+                'room_id' => $jadwal->room_id,
+            'jam_mulai' => substr((string) $jadwal->jam_mulai, 0, 5),
+            'jam_selesai' => substr((string) $jadwal->jam_selesai, 0, 5),
+            'sesi_label' => 'Sesi '.$this->jamBelajar->nomorPelajaran($sesi),
+        ], $jadwal->guru, $jadwal->id);
+
+        if (! $cek['aman']) {
+            throw ValidationException::withMessages([
+                'jadwal_id' => $cek['pesan'],
+            ]);
+        }
+
+        $alasanPenugasan = $this->visibilitas->alasanPenugasan(
+            $jadwal->guru_id === null ? null : (int) $jadwal->guru_id,
+            (int) $jadwal->mata_pelajaran_id,
+            (string) $jadwal->kelas,
+            (string) $jadwal->jurusan,
+        );
+
+        if ($alasanPenugasan !== '') {
+            throw ValidationException::withMessages([
+                'jadwal_id' => $alasanPenugasan,
+            ]);
+        }
     }
 
     /** @return array<string, string> */

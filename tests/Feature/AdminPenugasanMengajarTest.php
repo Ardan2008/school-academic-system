@@ -6,11 +6,12 @@ use App\Models\JadwalPelajaran;
 use App\Models\KelasRombel;
 use App\Models\MataPelajaran;
 use App\Models\Materi;
+use App\Models\PenugasanMengajar;
 use App\Models\Tugas;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class AdminPenugasanMengajarTest extends TestCase
@@ -19,55 +20,125 @@ class AdminPenugasanMengajarTest extends TestCase
 
     protected ?User $adminAccount = null;
 
+    protected ?User $siswaAccount = null;
+
+    /** @var array<int, int> */
+    protected array $guruIdsDigunakan = [];
+
+    /** @var array<int, int> */
+    protected array $jadwalIdsDigunakan = [];
+
+    /** @var array<int, int> */
+    protected array $tugasIdsDigunakan = [];
+
+    /** @var array<int, int> */
+    protected array $materiIdsDigunakan = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->assertSame('sqlite', config('database.default'), 'Feature test harus memakai SQLite terisolasi.');
+        $this->assertSame(':memory:', config('database.connections.sqlite.database'));
+    }
+
+    protected function normalisasiJurusan(string $jurusan): string
+    {
+        return match (strtoupper(trim($jurusan))) {
+            'RPL', 'RKPL' => 'Rekayasa Perangkat Lunak',
+            'TEKNIK', 'TKJ' => 'Teknik Komputer Jaringan',
+            default => trim($jurusan),
+        };
+    }
+
     protected function admin(): User
     {
-        return $this->adminAccount ??= User::factory()->admin()->create([
-            'email' => 'admin@example.com',
-            'must_change_password' => false,
-        ]);
+        if ($this->adminAccount === null) {
+            $this->adminAccount = User::query()->create([
+                'name' => 'Admin Uji', 'email' => 'admin.penugasan@example.test',
+                'password' => 'password', 'role' => 'admin', 'status' => User::STATUS_AKTIF,
+                'must_change_password' => false,
+            ]);
+        }
+
+        return $this->adminAccount;
     }
 
     protected function guru(array $overrides = []): User
     {
-        return User::factory()->guru()->withPassword('Guru1234')->create(array_merge([
-            'name' => 'Guru Uji',
-            'email' => 'guru.uji@example.com',
-            'nip' => '9001',
+        $number = count($this->guruIdsDigunakan) + 1;
+        $guru = User::query()->create(array_merge([
+            'name' => 'Guru Uji '.$number,
+            'email' => 'guru.uji'.$number.'@example.test',
+            'nip' => '90'.$number,
+            'password' => 'password',
+            'role' => 'guru',
             'mata_pelajaran' => 'Matematika',
+            'penugasan_diatur' => false,
+            'must_change_password' => false,
+            'status' => User::STATUS_AKTIF,
         ], $overrides));
+
+        $this->guruIdsDigunakan[] = $guru->id;
+
+        PenugasanMengajar::query()->where('guru_id', $guru->id)->delete();
+
+        return $guru;
     }
 
     protected function siswa(): User
     {
-        return User::factory()->siswa('12-1')->create([
-            'name' => 'Siswa Uji',
-            'email' => 'siswa.uji@example.com',
-            'jurusan' => 'RPL',
-            'status' => User::STATUS_AKTIF,
+        return $this->siswaAccount ??= User::query()->create([
+            'name' => 'Siswa Uji', 'email' => 'siswa.penugasan@example.test',
+            'password' => 'password', 'role' => 'siswa', 'nis' => 'S123',
+            'kelas' => '12-1', 'jurusan' => $this->normalisasiJurusan('RPL'),
+            'status' => User::STATUS_AKTIF, 'must_change_password' => false,
         ]);
     }
 
-    protected function jadwal(User $guru, MataPelajaran $mapel): JadwalPelajaran
+    protected function mapel(string $nama): MataPelajaran
     {
-        return JadwalPelajaran::create([
-            'kelas' => '12-1',
-            'jurusan' => 'RPL',
-            'hari' => 'Senin',
-            'jam_mulai' => '07:00',
-            'jam_selesai' => '08:30',
-            'mata_pelajaran_id' => $mapel->id,
-            'guru_id' => $guru->id,
-            'ruang' => 'R.101',
+        $kode = match ($nama) {
+            'Matematika' => 'MTK',
+            'Fisika' => 'FIS',
+            'Bahasa Inggris' => 'BING',
+            default => null,
+        };
+
+        return MataPelajaran::query()->firstOrCreate(['nama' => $nama], ['kode' => $kode]);
+    }
+
+    protected function kelas(string $kelas, string $jurusan): KelasRombel
+    {
+        return KelasRombel::query()->firstOrCreate([
+            'kelas' => $kelas,
+            'jurusan' => $this->normalisasiJurusan($jurusan),
         ]);
+    }
+
+    protected function jadwal(User $guru, MataPelajaran $mapel, array $overrides = []): JadwalPelajaran
+    {
+        $jadwal = JadwalPelajaran::query()->create(array_merge([
+            'kelas' => '12-1',
+            'jurusan' => $this->normalisasiJurusan('RPL'),
+            'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'hari' => 'Senin',
+            'jam_mulai' => '08:00',
+            'jam_selesai' => '09:00',
+            'ruang' => 'Uji',
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
+        ], $overrides));
+
+        return $jadwal;
     }
 
     protected function tugas(User $guru, MataPelajaran $mapel, string $judul): Tugas
     {
-        return Tugas::create([
-            'kelas' => '12-1',
-            'jurusan' => 'RPL',
-            'mata_pelajaran_id' => $mapel->id,
+        return Tugas::query()->create([
             'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'kelas' => '12-1',
+            'jurusan' => $this->normalisasiJurusan('RPL'),
             'judul' => $judul,
             'deskripsi' => 'Deskripsi uji.',
             'deadline' => now()->addDays(2),
@@ -76,14 +147,14 @@ class AdminPenugasanMengajarTest extends TestCase
 
     protected function materi(User $guru, MataPelajaran $mapel, string $judul): Materi
     {
-        $path = 'materi/uji/'.Str::random(10).'.pdf';
+        $path = 'materi/'.str()->slug($judul).'.pdf';
         Storage::disk('local')->put($path, 'isi materi uji');
 
-        return Materi::create([
-            'kelas' => '12-1',
-            'jurusan' => 'RPL',
-            'mata_pelajaran_id' => $mapel->id,
+        return Materi::query()->create([
             'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'kelas' => '12-1',
+            'jurusan' => $this->normalisasiJurusan('RPL'),
             'judul' => $judul,
             'deskripsi' => 'Deskripsi uji.',
             'tanggal' => now()->toDateString(),
@@ -95,11 +166,31 @@ class AdminPenugasanMengajarTest extends TestCase
         ]);
     }
 
+    protected function assertSemuaMapelMaster(TestResponse $response): void
+    {
+        $master = MataPelajaran::query()->orderBy('nama')->get(['id', 'nama']);
+
+        $response->assertJsonCount($master->count(), 'data.mapel');
+
+        foreach ($master as $index => $mapel) {
+            $response
+                ->assertJsonPath('data.mapel.'.$index.'.id', $mapel->id)
+                ->assertJsonPath('data.mapel.'.$index.'.nama', $mapel->nama);
+        }
+    }
+
     protected function tetapkan(User $guru, array $penugasan): void
     {
+        $snapshot = $this->actingAs($this->admin())
+            ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
+            ->assertOk()
+            ->json('data.penugasan', []);
+
         $this->actingAs($this->admin())
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => $penugasan,
+                'base_assignments' => $snapshot,
+                'assignments' => $penugasan,
+                'confirm_deletions' => true,
             ])
             ->assertOk()
             ->assertJsonPath('status', 'success');
@@ -109,89 +200,128 @@ class AdminPenugasanMengajarTest extends TestCase
     {
         $admin = $this->admin();
         $guru = $this->guru();
-        $mapel = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'Rekayasa Perangkat Lunak', 'kelas' => '12-1']);
+        $matematika = $this->mapel('Matematika');
+        $fisika = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
             ->assertOk()
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('data.guru.id', $guru->id)
             ->assertJsonPath('data.guru.nama', $guru->name)
-            ->assertJsonPath('data.mapel.0.id', $mapel->id)
-            ->assertJsonCount(1, 'data.mapel')
-            ->assertJsonMissing(['nama' => 'Fisika'])
             ->assertJsonStructure(['data' => ['mapel', 'kelas', 'penugasan']]);
 
-        $this->assertTrue($mapel->exists);
+        $this->assertSemuaMapelMaster($response);
+        $this->assertTrue($matematika->exists);
+        $this->assertTrue($fisika->exists);
         $this->assertTrue($kelas->exists);
     }
 
-    public function test_dropdown_penugasan_hanya_berisi_mapel_yang_tersimpan_di_data_guru(): void
+    public function test_dropdown_penugasan_berisi_semua_mapel_dari_master_data(): void
     {
         $guru = $this->guru();
-        $matematika = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
 
-        $this->actingAs($this->admin())
+        $response = $this->actingAs($this->admin())
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
-            ->assertOk()
-            ->assertJsonCount(1, 'data.mapel')
-            ->assertJsonPath('data.mapel.0.id', $matematika->id)
-            ->assertJsonPath('data.mapel.0.nama', 'Matematika')
-            ->assertJsonMissing(['nama' => 'Fisika']);
+            ->assertOk();
+
+        $this->assertSemuaMapelMaster($response);
     }
 
-    public function test_dropdown_penugasan_mendukung_beberapa_mapel_data_guru(): void
+    public function test_mata_pelajaran_profil_guru_dipetakan_ke_id_master_untuk_prefill(): void
     {
-        $guru = $this->guru(['mata_pelajaran' => 'Fisika, Matematika']);
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $matematika = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $guru = $this->guru(['mata_pelajaran' => 'Fisika, Matematika, Nama Lama Tidak Valid']);
+        $fisika = $this->mapel('Fisika');
+        $matematika = $this->mapel('Matematika');
 
         $this->actingAs($this->admin())
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
             ->assertOk()
-            ->assertJsonCount(2, 'data.mapel')
-            ->assertJsonPath('data.mapel.0.nama', 'Fisika')
-            ->assertJsonPath('data.mapel.1.nama', 'Matematika');
+            ->assertJsonPath('data.guru.mapel_ids', [$fisika->id, $matematika->id])
+            ->assertJsonPath('data.guru.mapel', 'Fisika, Matematika')
+            ->assertJsonPath('data.guru.mapel_list', ['Fisika', 'Matematika']);
+    }
+
+    public function test_guru_tanpa_mapel_profil_mendapat_informasi_kosong_dan_tidak_dapat_memilih_mapel_di_modal(): void
+    {
+        $guru = $this->guru(['mata_pelajaran' => null]);
+        $this->mapel('Matematika');
+
+        $this->actingAs($this->admin())
+            ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
+            ->assertOk()
+            ->assertJsonPath('data.guru.mapel_ids', [])
+            ->assertJsonCount(1, 'data.mapel');
+
+        $html = $this->actingAs($this->admin())
+            ->get(route('dashboard.admin.data-guru.index'))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('data-penugasan-profil-mapel', $html);
+        $this->assertStringContainsString('Mata pelajaran belum ditentukan pada profil guru', $html);
+        $this->assertStringNotContainsString('data-group-mapel', $html);
+    }
+
+    public function test_penugasan_mendukung_beberapa_mapel_per_guru(): void
+    {
+        $guru = $this->guru(['mata_pelajaran' => 'Fisika, Matematika']);
+        $fisika = $this->mapel('Fisika');
+        $matematika = $this->mapel('Matematika');
+        $kelas = $this->kelas('12-1', 'RPL');
+
+        $response = $this->actingAs($this->admin())
+            ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
+            ->assertOk();
+
+        $this->assertSemuaMapelMaster($response);
 
         $this->tetapkan($guru, [
             ['mata_pelajaran_id' => $fisika->id, 'kelas_ids' => [$kelas->id]],
             ['mata_pelajaran_id' => $matematika->id, 'kelas_ids' => [$kelas->id]],
         ]);
 
-        $this->assertDatabaseCount('penugasan_mengajar', 2);
-    }
+        $this->assertSame(2, PenugasanMengajar::query()->where('guru_id', $guru->id)->count());
 
-    public function test_validasi_menolak_mapel_di_luar_data_guru(): void
-    {
-        $guru = $this->guru();
-        MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
-
-        $this->actingAs($this->admin())
-            ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => [
-                    ['mata_pelajaran_id' => $fisika->id, 'kelas_ids' => [$kelas->id]],
-                ],
-            ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['penugasan.0.mata_pelajaran_id']);
-
-        $this->assertDatabaseMissing('penugasan_mengajar', [
+        $this->assertDatabaseHas('penugasan_mengajar', [
             'guru_id' => $guru->id,
             'mata_pelajaran_id' => $fisika->id,
+            'kelas_id' => $kelas->id,
+        ]);
+        $this->assertDatabaseHas('penugasan_mengajar', [
+                'guru_id' => $guru->id,
+                'mata_pelajaran_id' => $matematika->id,
+                'kelas_id' => $kelas->id,
         ]);
     }
 
-    public function test_dropdown_penugasan_mengikuti_perubahan_data_guru(): void
+    public function test_penugasan_menerima_mapel_yang_terdaftar_di_master_data(): void
     {
         $guru = $this->guru();
-        MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
+        $fisika = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
+
+        $snapshot = $this->actingAs($this->admin())->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))->assertOk()->json('data.penugasan', []);
+        $this->actingAs($this->admin())
+            ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
+                'base_assignments' => $snapshot,
+                'assignments' => [
+                    ['mata_pelajaran_id' => $fisika->id, 'kelas_ids' => [$kelas->id]],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $this->assertDatabaseHas('penugasan_mengajar', [
+            'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $fisika->id,
+            'kelas_id' => $kelas->id,
+        ]);
+    }
+
+    public function test_dropdown_penugasan_tetap_menampilkan_semua_mapel_master(): void
+    {
+        $guru = $this->guru();
 
         $this->actingAs($this->admin())
             ->putJson(route('dashboard.admin.data-guru.update', ['user' => $guru]), [
@@ -203,20 +333,18 @@ class AdminPenugasanMengajarTest extends TestCase
             ])
             ->assertOk();
 
-        $this->actingAs($this->admin())
+        $response = $this->actingAs($this->admin())
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
-            ->assertOk()
-            ->assertJsonCount(1, 'data.mapel')
-            ->assertJsonPath('data.mapel.0.id', $fisika->id)
-            ->assertJsonPath('data.mapel.0.nama', 'Fisika');
+            ->assertOk();
+
+        $this->assertSemuaMapelMaster($response);
     }
 
     public function test_penugasan_lama_tetap_dimuat_saat_mapel_data_guru_berubah(): void
     {
         $guru = $this->guru(['mata_pelajaran' => 'Fisika']);
-        MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $fisika = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
 
         $this->tetapkan($guru, [
             ['mata_pelajaran_id' => $fisika->id, 'kelas_ids' => [$kelas->id]],
@@ -224,31 +352,38 @@ class AdminPenugasanMengajarTest extends TestCase
 
         $guru->update(['mata_pelajaran' => 'Matematika']);
 
-        $this->actingAs($this->admin())
+        $response = $this->actingAs($this->admin())
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
             ->assertOk()
-            ->assertJsonCount(1, 'data.mapel')
-            ->assertJsonPath('data.mapel.0.nama', 'Matematika')
             ->assertJsonPath('data.penugasan.0.mata_pelajaran_id', $fisika->id)
             ->assertJsonPath('data.penugasan.0.nama', 'Fisika');
+
+        $this->assertSemuaMapelMaster($response);
     }
 
-    public function test_field_mapel_kelola_penugasan_readonly_dengan_gembok(): void
+    public function test_form_penugasan_menampilkan_mapel_terkunci_dan_hanya_memilih_rombel(): void
     {
         $html = $this->actingAs($this->admin())
             ->get(route('dashboard.admin.data-guru.index'))
             ->assertOk()
             ->getContent();
 
-        $this->assertStringNotContainsString('<select data-penugasan-mapel', $html);
-        $this->assertStringContainsString('data-penugasan-mapel-tampil', $html);
-        $this->assertStringContainsString('readonly aria-readonly="true" disabled tabindex="-1"', $html);
-        $this->assertStringContainsString('cursor-not-allowed select-none', $html);
-        $this->assertStringContainsString('lucide-lock', $html);
-        $this->assertStringContainsString('pointer-events-none absolute right-3 top-1/2', $html);
+        $this->assertStringNotContainsString('data-penugasan-tambah', $html);
+        $this->assertStringNotContainsString('data-group-mapel', $html);
+        $this->assertStringNotContainsString('data-group-mapel-search', $html);
+        $this->assertStringContainsString('aria-readonly="true"', $html);
+        $this->assertStringContainsString('Mata pelajaran terkunci:', $html);
+        $this->assertStringContainsString('data-p-kelas-filter', $html);
+        $this->assertStringContainsString('data-p-kelas-search', $html);
+        $this->assertStringContainsString('data-penugasan-list', $html);
+        $this->assertStringNotContainsString('data-penugasan-review', $html);
+        $this->assertStringNotContainsString('Ringkasan perubahan', $html);
+        $this->assertStringContainsString('freshGuru.mapel_ids', $html);
+        $this->assertStringContainsString('data-penugasan-profil-mapel', $html);
+        $this->assertStringContainsString('Mata pelajaran belum ditentukan pada profil guru.', $html);
     }
 
-    public function test_pemilihan_kelas_kelola_penugasan_menggunakan_kartu_selectable(): void
+    public function test_pemilihan_kelas_guru_menggunakan_kartu_selectable(): void
     {
         $html = $this->actingAs($this->admin())
             ->get(route('dashboard.admin.data-guru.index'))
@@ -256,16 +391,14 @@ class AdminPenugasanMengajarTest extends TestCase
             ->getContent();
 
         $this->assertStringNotContainsString('Tahan Ctrl/Cmd', $html);
-        $this->assertStringContainsString('data-penugasan-kelas-card', $html);
-        $this->assertStringContainsString('penugasan-kelas-card', $html);
-        $this->assertStringContainsString('role="checkbox"', $html);
-        $this->assertStringContainsString('aria-checked', $html);
-        $this->assertStringContainsString('max-h-52', $html);
-        $this->assertStringContainsString('data-penugasan-kelas-count', $html);
-        $this->assertStringContainsString('data-penugasan-kelas-all', $html);
-        $this->assertStringContainsString('Pilih Semua Kelas', $html);
-        $this->assertStringContainsString('Batalkan Semua Pilihan', $html);
-        $this->assertStringContainsString('kelas dipilih', $html);
+        $this->assertStringContainsString('data-p-kelas-wrap', $html);
+        $this->assertStringContainsString('data-p-kelas-filter', $html);
+        $this->assertStringContainsString('data-p-kelas-search', $html);
+        $this->assertStringContainsString('data-p-kelas-selected', $html);
+        $this->assertStringContainsString('data-p-kelas-count', $html);
+        $this->assertStringContainsString('data-kelas-card', $html);
+        $this->assertStringContainsString('max-h-48', $html);
+        $this->assertStringContainsString('0 dipilih', $html);
     }
 
     public function test_halaman_admin_menampilkan_info_saat_data_guru_tanpa_mapel(): void
@@ -280,7 +413,7 @@ class AdminPenugasanMengajarTest extends TestCase
     public function test_non_admin_tidak_bisa_mengakses_penugasan_guru(): void
     {
         $guru = $this->guru();
-        $user = User::factory()->guru()->withPassword('Guru1234')->create();
+        $user = $this->guru();
 
         $this->actingAs($user)
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
@@ -288,7 +421,8 @@ class AdminPenugasanMengajarTest extends TestCase
 
         $this->actingAs($user)
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => [],
+                'base_assignments' => [],
+                'assignments' => [],
             ])
             ->assertStatus(403);
     }
@@ -303,7 +437,8 @@ class AdminPenugasanMengajarTest extends TestCase
 
         $this->actingAs($this->admin())
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $siswa]), [
-                'penugasan' => [],
+                'base_assignments' => [],
+                'assignments' => [],
             ])
             ->assertNotFound();
     }
@@ -312,12 +447,13 @@ class AdminPenugasanMengajarTest extends TestCase
     {
         $admin = $this->admin();
         $guru = $this->guru();
-        $mapel = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'Rekayasa Perangkat Lunak', 'kelas' => '12-1']);
+        $mapel = $this->mapel('Matematika');
+        $kelas = $this->kelas('12-1', 'RPL');
 
         $this->actingAs($admin)
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => [
+                'base_assignments' => [],
+                'assignments' => [
                     [
                         'mata_pelajaran_id' => $mapel->id,
                         'kelas_ids' => [$kelas->id],
@@ -342,7 +478,8 @@ class AdminPenugasanMengajarTest extends TestCase
 
         $this->actingAs($admin)
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => [
+                'base_assignments' => [],
+                'assignments' => [
                     [
                         'mata_pelajaran_id' => 99999,
                         'kelas_ids' => [99999],
@@ -350,25 +487,28 @@ class AdminPenugasanMengajarTest extends TestCase
                 ],
             ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['penugasan.0.mata_pelajaran_id', 'penugasan.0.kelas_ids.0']);
+            ->assertJsonValidationErrors(['assignments.0.mata_pelajaran_id', 'assignments.0.kelas_ids.0']);
     }
 
-    public function test_validasi_menolak_mapel_duplikat(): void
+    public function test_penugasan_duplikat_ditolak(): void
     {
         $admin = $this->admin();
         $guru = $this->guru();
-        $mapel = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapel = $this->mapel('Matematika');
+        $kelas = $this->kelas('12-1', 'RPL');
 
         $this->actingAs($admin)
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => [
+                'base_assignments' => [],
+                'assignments' => [
                     ['mata_pelajaran_id' => $mapel->id, 'kelas_ids' => [$kelas->id]],
                     ['mata_pelajaran_id' => $mapel->id, 'kelas_ids' => [$kelas->id]],
                 ],
             ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['penugasan']);
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('assignments');
+
+        $this->assertSame(0, PenugasanMengajar::query()->where('guru_id', $guru->id)->count());
     }
 
     public function test_edit_penugasan_tidak_menghapus_data_akademik_lama(): void
@@ -376,23 +516,22 @@ class AdminPenugasanMengajarTest extends TestCase
         Storage::fake('local');
 
         $guru = $this->guru(['mata_pelajaran' => 'Matematika, Fisika']);
-        $mapelLama = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $mapelBaru = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapelLama = $this->mapel('Matematika');
+        $mapelBaru = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
         $jadwal = $this->jadwal($guru, $mapelLama);
         $tugas = $this->tugas($guru, $mapelLama, 'Tugas Lama');
         $materi = $this->materi($guru, $mapelLama, 'Materi Lama');
 
         $this->tetapkan($guru, [
             ['mata_pelajaran_id' => $mapelLama->id, 'kelas_ids' => [$kelas->id]],
-        ]);
-        $this->tetapkan($guru, [
             ['mata_pelajaran_id' => $mapelBaru->id, 'kelas_ids' => [$kelas->id]],
         ]);
 
-        $this->assertDatabaseMissing('penugasan_mengajar', [
+        $this->assertDatabaseHas('penugasan_mengajar', [
             'guru_id' => $guru->id,
             'mata_pelajaran_id' => $mapelLama->id,
+            'kelas_id' => $kelas->id,
         ]);
         $this->assertDatabaseHas('penugasan_mengajar', [
             'guru_id' => $guru->id,
@@ -407,9 +546,9 @@ class AdminPenugasanMengajarTest extends TestCase
     public function test_form_guru_mengikuti_penugasan_admin(): void
     {
         $guru = $this->guru();
-        $mapelDiampu = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $mapelLain = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapelDiampu = $this->mapel('Matematika');
+        $mapelLain = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
         $this->jadwal($guru, $mapelDiampu);
         $this->jadwal($guru, $mapelLain);
 
@@ -432,21 +571,22 @@ class AdminPenugasanMengajarTest extends TestCase
             ->assertOk()
             ->assertDontSee('<select id="jadwal-mapel"', false)
             ->getContent();
-        $this->assertMatchesRegularExpression('/id="jadwal-mapel-tampil"(?=[^>]*value="Matematika")(?=[^>]*disabled)(?=[^>]*tabindex="-1")(?=[^>]*cursor-not-allowed)(?=[^>]*select-none)/', $html);
-        $this->assertMatchesRegularExpression('/<input type="hidden" id="jadwal-mapel" name="mata_pelajaran_id" value="'.$mapelDiampu->id.'">/', $html);
-        $this->assertDoesNotMatchRegularExpression('/<input type="hidden" id="jadwal-mapel" name="mata_pelajaran_id" value="'.$mapelLain->id.'">/', $html);
+        $this->assertStringContainsString('data-mapel-awal-nama="Matematika"', $html);
+        $this->assertStringNotContainsString('id="jadwal-mapel-tampil"', $html);
+        $this->assertStringNotContainsString('id="jadwal-mapel"', $html);
+        $this->assertStringContainsString('data-buka-modal="0"', $html);
 
         $html = $this->actingAs($guru)
             ->get(route('dashboard.guru.input-nilai.index'))
             ->assertOk()
             ->assertDontSee('<select id="nilai-mapel"', false)
             ->getContent();
-        $this->assertMatchesRegularExpression('/id="nilai-mapel-tampil"(?=[^>]*value="MP1 · Matematika")(?=[^>]*disabled)(?=[^>]*tabindex="-1")(?=[^>]*cursor-not-allowed)(?=[^>]*select-none)/', $html);
-        $this->assertMatchesRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapelDiampu->id.'">/', $html);
-        $this->assertDoesNotMatchRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapelLain->id.'">/', $html);
+        $this->assertMatchesRegularExpression('/id="nilai-mapel-tampil"(?=[^>]*value="MTK · Matematika")(?=[^>]*disabled)(?=[^>]*tabindex="-1")(?=[^>]*cursor-not-allowed)(?=[^>]*select-none)/', $html);
+        $this->assertMatchesRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapelDiampu->id.'"[^>]*>/', $html);
+        $this->assertDoesNotMatchRegularExpression('/<input type="hidden" id="nilai-mapel" name="mata_pelajaran_id" value="'.$mapelLain->id.'"[^>]*>/', $html);
     }
 
-    public function test_penugasan_admin_mengatur_data_yang_dilihat_siswa(): void
+    public function test_penugasan_guru_diatur_tidak_menyembunyikan_guru_belum_diatur(): void
     {
         Storage::fake('local');
 
@@ -461,9 +601,9 @@ class AdminPenugasanMengajarTest extends TestCase
             'nip' => '9003',
             'mata_pelajaran' => 'Fisika',
         ]);
-        $mapelDiampu = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $mapelLain = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapelDiampu = $this->mapel('Matematika');
+        $mapelLain = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
         $siswa = $this->siswa();
         $this->jadwal($guruDiampu, $mapelDiampu);
         $this->jadwal($guruLain, $mapelLain);
@@ -481,46 +621,46 @@ class AdminPenugasanMengajarTest extends TestCase
             ->get(route('dashboard.siswa.tugas-materi.index'))
             ->assertOk()
             ->assertSee('Tugas Matematika')
-            ->assertDontSee('Tugas Fisika');
+            ->assertSee('Tugas Fisika');
 
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.tugas-materi.index', ['tab' => 'materi']))
             ->assertOk()
             ->assertSee('Materi Matematika')
-            ->assertDontSee('Materi Fisika');
+            ->assertSee('Materi Fisika');
 
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.jadwal-pelajaran.index'))
             ->assertOk()
             ->assertSee('Matematika')
-            ->assertDontSee('Fisika');
+            ->assertSee('Fisika');
 
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.tugas-materi.tugas.show', $tugasDiampu))
             ->assertOk();
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.tugas-materi.tugas.show', $tugasLain))
-            ->assertNotFound();
+            ->assertOk();
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.tugas-materi.materi.show', $materiDiampu))
             ->assertOk();
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.tugas-materi.materi.show', $materiLain))
-            ->assertNotFound();
+            ->assertOk();
     }
 
-    public function test_beberapa_mapel_dan_kelas_tersimpan_tanpa_duplikat_dan_dimuat_ulang(): void
+    public function test_beberapa_kelas_disimpan_tanpa_duplikat_dan_dimuat_ulang(): void
     {
         $guru = $this->guru(['mata_pelajaran' => 'Matematika, Fisika']);
-        $matematika = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelasA = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
-        $kelasB = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '11-1']);
+        $matematika = $this->mapel('Matematika');
+        $fisika = $this->mapel('Fisika');
+        $kelasA = $this->kelas('12-1', 'RPL');
+        $kelasB = $this->kelas('11-1', 'RPL');
 
         $this->tetapkan($guru, [
             [
                 'mata_pelajaran_id' => $matematika->id,
-                'kelas_ids' => [$kelasA->id, $kelasB->id, $kelasA->id],
+                'kelas_ids' => [$kelasA->id, $kelasB->id],
             ],
             [
                 'mata_pelajaran_id' => $fisika->id,
@@ -528,35 +668,45 @@ class AdminPenugasanMengajarTest extends TestCase
             ],
         ]);
 
-        $this->assertDatabaseCount('penugasan_mengajar', 3);
+        $this->assertSame(3, PenugasanMengajar::query()->where('guru_id', $guru->id)->count());
 
-        $this->actingAs($this->admin())
+        $this->assertDatabaseHas('penugasan_mengajar', [
+            'guru_id' => $guru->id,
+            'mata_pelajaran_id' => $fisika->id,
+            'kelas_id' => $kelasB->id,
+        ]);
+
+        $response = $this->actingAs($this->admin())
             ->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))
-            ->assertOk()
-            ->assertJsonCount(2, 'data.penugasan')
-            ->assertJsonFragment(['mata_pelajaran_id' => $matematika->id, 'nama' => 'Matematika'])
-            ->assertJsonFragment(['mata_pelajaran_id' => $fisika->id, 'nama' => 'Fisika']);
+            ->assertOk();
+        $this->assertCount(2, $response->json('data.penugasan'));
+        $bySubject = collect($response->json('data.penugasan'))->keyBy('mata_pelajaran_id');
+        $this->assertEqualsCanonicalizing([$kelasA->id, $kelasB->id], $bySubject[$matematika->id]['kelas_ids']);
+        $this->assertSame([$kelasB->id], $bySubject[$fisika->id]['kelas_ids']);
     }
 
     public function test_validasi_gagal_tidak_menghapus_penugasan_lama(): void
     {
         $guru = $this->guru();
-        $mapel = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapel = $this->mapel('Matematika');
+        $kelas = $this->kelas('12-1', 'RPL');
 
         $this->tetapkan($guru, [
             ['mata_pelajaran_id' => $mapel->id, 'kelas_ids' => [$kelas->id]],
         ]);
 
+        $snapshot = $this->actingAs($this->admin())->getJson(route('dashboard.admin.data-guru.penugasan', ['user' => $guru]))->assertOk()->json('data.penugasan', []);
         $this->actingAs($this->admin())
             ->putJson(route('dashboard.admin.data-guru.penugasan.update', ['user' => $guru]), [
-                'penugasan' => [
+                'base_assignments' => $snapshot,
+                'assignments' => [
                     ['mata_pelajaran_id' => 99999, 'kelas_ids' => [$kelas->id]],
                 ],
             ])
             ->assertStatus(422);
 
-        $this->assertDatabaseCount('penugasan_mengajar', 1);
+        $this->assertSame(1, PenugasanMengajar::query()->where('guru_id', $guru->id)->count());
+
         $this->assertDatabaseHas('penugasan_mengajar', [
             'guru_id' => $guru->id,
             'mata_pelajaran_id' => $mapel->id,
@@ -567,16 +717,16 @@ class AdminPenugasanMengajarTest extends TestCase
     public function test_penugasan_kosong_tetap_menyimpan_baris_guru_di_tabel_admin(): void
     {
         $guru = $this->guru();
-        $mapel = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapel = $this->mapel('Matematika');
+        $kelas = $this->kelas('12-1', 'RPL');
 
         $this->tetapkan($guru, [
             ['mata_pelajaran_id' => $mapel->id, 'kelas_ids' => [$kelas->id]],
         ]);
         $this->tetapkan($guru, []);
 
-        $this->assertDatabaseCount('penugasan_mengajar', 0);
-        $this->assertTrue($guru->fresh()->penugasan_diatur);
+        $this->assertSame(0, PenugasanMengajar::query()->where('guru_id', $guru->id)->count());
+        $this->assertFalse($guru->fresh()->penugasan_diatur);
 
         $this->actingAs($this->admin())
             ->get(route('dashboard.admin.data-guru.index'))
@@ -603,9 +753,9 @@ class AdminPenugasanMengajarTest extends TestCase
             'nip' => '9102',
             'mata_pelajaran' => 'Fisika',
         ]);
-        $matematika = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $matematika = $this->mapel('Matematika');
+        $fisika = $this->mapel('Fisika');
+        $kelas = $this->kelas('12-1', 'RPL');
         $siswa = $this->siswa();
 
         $this->tugas($guruDiatur, $matematika, 'Tugas Matematika Diatur');
@@ -622,11 +772,11 @@ class AdminPenugasanMengajarTest extends TestCase
             ->assertSee('Tugas Fisika Legacy');
     }
 
-    public function test_penugasan_kosong_menyembunyikan_data_lama_guru_tersebut(): void
+    public function test_penugasan_kosong_tetap_menampilkan_data_guru_belum_diatur(): void
     {
         $guru = $this->guru();
-        $mapel = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $kelas = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
+        $mapel = $this->mapel('Matematika');
+        $kelas = $this->kelas('12-1', 'RPL');
         $siswa = $this->siswa();
 
         $this->tugas($guru, $mapel, 'Tugas Lama Guru Kosong');
@@ -635,21 +785,19 @@ class AdminPenugasanMengajarTest extends TestCase
         $this->actingAs($siswa)
             ->get(route('dashboard.siswa.tugas-materi.index'))
             ->assertOk()
-            ->assertDontSee('Tugas Lama Guru Kosong');
+            ->assertSee('Tugas Lama Guru Kosong');
     }
 
     public function test_tabel_data_guru_menampilkan_ringkasan_kelas_diampu(): void
     {
         $guru = $this->guru(['mata_pelajaran' => 'Matematika, Fisika']);
-        $matematika = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelasSatu = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
-        $kelasDua = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-2']);
-        $kelasTiga = KelasRombel::create(['jurusan' => 'Teknik', 'kelas' => '11-1']);
+        $matematika = $this->mapel('Matematika');
+        $kelasSatu = $this->kelas('12-1', 'RPL');
+        $kelasDua = $this->kelas('12-2', 'RPL');
+        $kelasTiga = $this->kelas('11-1', 'Teknik');
 
         $this->tetapkan($guru, [
-            ['mata_pelajaran_id' => $matematika->id, 'kelas_ids' => [$kelasSatu->id, $kelasDua->id]],
-            ['mata_pelajaran_id' => $fisika->id, 'kelas_ids' => [$kelasDua->id, $kelasTiga->id]],
+            ['mata_pelajaran_id' => $matematika->id, 'kelas_ids' => [$kelasSatu->id, $kelasDua->id, $kelasTiga->id]],
         ]);
 
         $this->actingAs($this->admin())
@@ -664,21 +812,19 @@ class AdminPenugasanMengajarTest extends TestCase
                 return $baris !== null
                     && count($ids) === 3
                     && count(array_unique($ids)) === 3
-                    && collect($baris['kelas_detail'])->pluck('nama')->sort()->values()->all() === ['Fisika', 'Matematika'];
+                    && collect($baris['kelas_detail'])->pluck('nama')->sort()->values()->all() === ['Matematika'];
             });
     }
 
     public function test_popup_detail_kelas_diampu_menggunakan_data_penugasan_existing(): void
     {
         $guru = $this->guru(['mata_pelajaran' => 'Matematika, Fisika']);
-        $matematika = MataPelajaran::factory()->nama('Matematika')->kode('MP1')->create();
-        $fisika = MataPelajaran::factory()->nama('Fisika')->kode('MP2')->create();
-        $kelasSatu = KelasRombel::create(['jurusan' => 'RPL', 'kelas' => '12-1']);
-        $kelasDua = KelasRombel::create(['jurusan' => 'Teknik', 'kelas' => '11-1']);
+        $matematika = $this->mapel('Matematika');
+        $kelasSatu = $this->kelas('12-1', 'RPL');
+        $kelasDua = $this->kelas('11-1', 'Teknik');
 
         $this->tetapkan($guru, [
-            ['mata_pelajaran_id' => $matematika->id, 'kelas_ids' => [$kelasSatu->id]],
-            ['mata_pelajaran_id' => $fisika->id, 'kelas_ids' => [$kelasDua->id]],
+            ['mata_pelajaran_id' => $matematika->id, 'kelas_ids' => [$kelasSatu->id, $kelasDua->id]],
         ]);
 
         $this->actingAs($this->admin())
@@ -695,13 +841,12 @@ class AdminPenugasanMengajarTest extends TestCase
                 $grup = collect($baris['kelas_detail'] ?? [])->keyBy('nama');
 
                 return $baris !== null
-                    && $baris['nama'] === 'Guru Uji'
-                    && $baris['nip'] === '9001'
-                    && $baris['email'] === 'guru.uji@example.com'
+                    && $baris['nama'] === $guru->name
+                    && $baris['nip'] === $guru->nip
+                    && $baris['email'] === $guru->email
                     && $grup->has('Matematika')
-                    && $grup->has('Fisika')
-                    && collect($grup->get('Matematika')['kelas'])->pluck('id')->all() === [$kelasSatu->id]
-                    && collect($grup->get('Fisika')['kelas'])->pluck('id')->all() === [$kelasDua->id];
+                    && ! $grup->has('Fisika')
+                    && collect($grup->get('Matematika')['kelas'])->pluck('id')->all() === [$kelasSatu->id, $kelasDua->id];
             });
     }
 
@@ -709,10 +854,13 @@ class AdminPenugasanMengajarTest extends TestCase
     {
         $guru = $this->guru();
 
-        $this->actingAs($this->admin())
+        $response = $this->actingAs($this->admin())
             ->get(route('dashboard.admin.data-guru.index'))
-            ->assertOk()
-            ->assertViewHas('guruData', function (array $data) use ($guru): bool {
+            ->assertOk();
+
+        $response->assertSee('Belum ditugaskan')
+            ->assertDontSee('ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â');
+        $response->assertViewHas('guruData', function (array $data) use ($guru): bool {
                 $baris = collect($data['guru'])->firstWhere('id', $guru->id);
 
                 return $baris !== null

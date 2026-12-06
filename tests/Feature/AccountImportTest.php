@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Jurusan;
 use App\Models\KelasRombel;
 use App\Models\MataPelajaran;
+use App\Models\Ruangan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -33,6 +34,27 @@ class AccountImportTest extends TestCase
         return $this->actingAs($actor)
             ->withHeader('Accept', 'application/json')
             ->post(route('dashboard.admin.manajemen-akun.import'), $files);
+    }
+
+    protected function inspectImport(array $files, ?object $actor = null)
+    {
+        $actor = $actor ?? $this->admin();
+
+        return $this->actingAs($actor)
+            ->withHeader('Accept', 'application/json')
+            ->post(route('dashboard.admin.manajemen-akun.import.inspect'), $files);
+    }
+
+    protected function spreadsheetUpload(array $rows, string $filename = 'data.xlsx', string $sheetTitle = 'Guru'): UploadedFile
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->setTitle($sheetTitle);
+        $spreadsheet->getActiveSheet()->fromArray($rows, null, 'A1');
+
+        $path = sys_get_temp_dir().'/inspect-'.uniqid().'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        return new UploadedFile($path, $filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
     }
 
     public function test_import_requires_admin(): void
@@ -70,10 +92,12 @@ class AccountImportTest extends TestCase
     public function test_import_guru_auto_detect_and_creates_account(): void
     {
         MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+        Jurusan::create(['nama' => 'Rekayasa Perangkat Lunak', 'status' => 'aktif']);
+        KelasRombel::create(['jurusan' => 'Rekayasa Perangkat Lunak', 'kelas' => '10-1']);
 
-        $csv = "NIP;Nama;Email;Mata Pelajaran;Status\n"
-            ."198001;Ahmad Fauzi;ahmad@example.com;Matematika;Aktif\n"
-            ."198002;Budi Santoso;;;\n";
+        $csv = "NIP;Nama;Email;Mata Pelajaran;Kelas yang Diampu;Status\n"
+            ."198001;Ahmad Fauzi;ahmad@example.com;Matematika;10-1 - Rekayasa Perangkat Lunak;Aktif\n"
+            ."198002;Budi Santoso;budi@example.com;Matematika;;Nonaktif\n";
 
         $response = $this->import(['file' => UploadedFile::fake()->createWithContent('guru.csv', $csv)]);
 
@@ -90,13 +114,16 @@ class AccountImportTest extends TestCase
         $this->assertSame('Ahmad Fauzi', $guru->name);
         $this->assertSame('ahmad@example.com', $guru->email);
         $this->assertSame('Matematika', $guru->mata_pelajaran);
+        $this->assertTrue((bool) $guru->penugasan_diatur);
         $this->assertTrue($guru->must_change_password);
         $this->assertNotNull($guru->initial_password);
         $this->assertNotSame('', Crypt::decryptString($guru->initial_password));
+        $this->assertDatabaseCount('penugasan_mengajar', 1);
 
         $guru2 = User::where('nip', '198002')->first();
         $this->assertNotNull($guru2);
-        $this->assertStringEndsWith('@saskansa.sch.id', $guru2->email);
+        $this->assertSame('Nonaktif', $guru2->status);
+        $this->assertFalse((bool) $guru2->penugasan_diatur);
     }
 
     public function test_import_guru_rejects_unknown_mapel_and_duplicate_nip(): void
@@ -104,18 +131,42 @@ class AccountImportTest extends TestCase
         MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
         User::factory()->create(['role' => 'guru', 'nip' => '1001', 'email' => 'existing@example.com']);
 
-        $csv = "NIP;Nama;Email;Mata Pelajaran\n"
-            ."1001;Duplikat;;Matematika\n"
-            ."1002;Mapel Asing;;Fisika Quantum\n";
+        $csv = "NIP;Nama;Email;Mata Pelajaran;Kelas yang Diampu;Status\n"
+            ."1001;Duplikat;duplikat@example.com;Matematika;;Aktif\n"
+            ."1002;Mapel Asing;asing@example.com;Fisika Quantum;;Aktif\n";
 
         $response = $this->import(['file' => UploadedFile::fake()->createWithContent('guru.csv', $csv)])
             ->assertOk();
 
         $this->assertSame(0, $response->json('data.created'));
-        $this->assertSame(1, $response->json('data.skipped'));
-        $this->assertSame(1, $response->json('data.errors'));
+        $this->assertSame(2, $response->json('data.errors'));
+        $this->assertStringContainsString('sudah terdaftar', collect($response->json('data.error_list'))->pluck('reason')->implode('|'));
         $this->assertStringContainsString('belum terdaftar', collect($response->json('data.error_list'))->pluck('reason')->implode('|'));
     }
+
+    public function test_import_guru_handles_multiple_kelas_and_validates_kelas(): void
+    {
+        MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+        Jurusan::create(['nama' => 'Rekayasa Perangkat Lunak', 'status' => 'aktif']);
+        Jurusan::create(['nama' => 'Teknik Komputer Jaringan', 'status' => 'aktif']);
+        KelasRombel::create(['jurusan' => 'Rekayasa Perangkat Lunak', 'kelas' => '10-1']);
+        KelasRombel::create(['jurusan' => 'Teknik Komputer Jaringan', 'kelas' => '10-1']);
+        KelasRombel::create(['jurusan' => 'Teknik Komputer Jaringan', 'kelas' => '11-1']);
+
+        $csv = "NIP;Nama;Email;Mata Pelajaran;Kelas yang Diampu;Status\n"
+            ."2001;Guru Multi;multi@example.com;Matematika;\"10-1 - Rekayasa Perangkat Lunak; 11-1 - Teknik Komputer Jaringan\";Aktif\n"
+            ."2002;Guru Ambigu;ambigu@example.com;Matematika;10-1;Aktif\n"
+            ."2003;Guru Tidak Ada;none@example.com;Matematika;12-1 - Rekayasa Perangkat Lunak;Aktif\n";
+
+        $response = $this->import(['file' => UploadedFile::fake()->createWithContent('guru.csv', $csv)])->assertOk();
+
+        $this->assertSame(0, $response->json('data.created'));
+        $this->assertSame(2, $response->json('data.errors'));
+        $this->assertDatabaseMissing('users', ['nip' => '2001']);
+        $this->assertDatabaseMissing('users', ['nip' => '2002']);
+        $this->assertDatabaseMissing('users', ['nip' => '2003']);
+    }
+
 
     public function test_import_siswa_auto_detect_and_creates_account(): void
     {
@@ -172,9 +223,9 @@ class AccountImportTest extends TestCase
         Jurusan::create(['nama' => 'RPL', 'status' => 'aktif']);
         User::factory()->create(['role' => 'guru', 'name' => 'Pak Wali', 'nip' => '9001', 'email' => 'wali@example.com']);
 
-        $csv = "Kelas;Jurusan;Wali Kelas\n"
-            ."10-1;RPL;Pak Wali\n"
-            ."10-2;RPL;\n";
+        $csv = "No;Kelas;Jurusan;Wali Kelas\n"
+            ."1;10-1;RPL;Pak Wali\n"
+            ."2;10-2;RPL;-\n";
 
         $response = $this->import(['file' => UploadedFile::fake()->createWithContent('kelas.csv', $csv)])
             ->assertOk();
@@ -201,7 +252,7 @@ class AccountImportTest extends TestCase
 
     public function test_import_jurusan_auto_detect_and_creates_record(): void
     {
-        $csv = "Nama Jurusan;Status\nRekayasa Perangkat Lunak;Aktif\nTeknik Komputer Jaringan;nonaktif\n";
+        $csv = "No;Jurusan;Status\n1;Rekayasa Perangkat Lunak;Aktif\n2;Teknik Komputer Jaringan;nonaktif\n";
 
         $response = $this->import(['file' => UploadedFile::fake()->createWithContent('jurusan.csv', $csv)])
             ->assertOk();
@@ -251,10 +302,12 @@ class AccountImportTest extends TestCase
 
     public function test_import_xlsx_guru_creates_accounts(): void
     {
+        MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getActiveSheet()->fromArray([
-            ['NIP', 'Nama', 'Email'],
-            ['55501', 'Guru Xlsx', ''],
+            ['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Kelas yang Diampu', 'Status'],
+            ['55501', 'Guru Xlsx', 'guru.xlsx@example.com', 'Matematika', '', 'Aktif'],
         ], null, 'A1');
 
         $path = sys_get_temp_dir().'/imp-'.uniqid().'.xlsx';
@@ -271,6 +324,8 @@ class AccountImportTest extends TestCase
 
     public function test_import_guru_passwords_unique_in_batch_and_existing(): void
     {
+        MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+
         User::factory()->create([
             'email' => 'lama@example.com',
             'role' => 'guru',
@@ -280,7 +335,11 @@ class AccountImportTest extends TestCase
             'must_change_password' => true,
         ]);
 
-        $csv = "NIP;Nama\n9001;Guru A\n9002;Guru B\n9003;Guru C\n9004;Guru D\n";
+        $csv = "NIP;Nama;Email;Mata Pelajaran;Kelas yang Diampu;Status\n"
+            ."9001;Guru A;gurua@example.com;Matematika;;Aktif\n"
+            ."9002;Guru B;gurub@example.com;Matematika;;Aktif\n"
+            ."9003;Guru C;guruc@example.com;Matematika;;Aktif\n"
+            ."9004;Guru D;gurud@example.com;Matematika;;Aktif\n";
 
         $this->import(['file' => UploadedFile::fake()->createWithContent('guru.csv', $csv)])->assertOk();
 
@@ -303,5 +362,118 @@ class AccountImportTest extends TestCase
             ->assertOk();
 
         $this->assertDatabaseHas('kelas', ['kelas' => '10-1', 'jurusan' => 'RPL']);
+    }
+
+    public function test_inspect_xlsx_guru_reports_valid_worksheet(): void
+    {
+        MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+
+        $uploaded = $this->spreadsheetUpload([
+            ['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Kelas yang Diampu', 'Status'],
+            ['55501', 'Guru Inspect', 'guru.inspect@example.com', 'Matematika', '', 'Aktif'],
+        ]);
+
+        $response = $this->inspectImport(['file' => $uploaded])
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $this->assertSame('Guru', $response->json('data.worksheets.0.type_label'));
+        $this->assertTrue($response->json('data.worksheets.0.processable'));
+        $this->assertSame(1, $response->json('data.worksheets.0.valid_count'));
+        $this->assertSame(1, $response->json('data.valid_rows'));
+    }
+
+    public function test_inspect_xlsx_reports_invalid_rows(): void
+    {
+        MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+
+        $uploaded = $this->spreadsheetUpload([
+            ['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Kelas yang Diampu', 'Status'],
+            ['55502', 'Guru Tanpa Email', '', 'Matematika', '', 'Aktif'],
+        ]);
+
+        $response = $this->inspectImport(['file' => $uploaded])
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $this->assertSame('invalid', $response->json('data.worksheets.0.status'));
+        $this->assertSame(1, $response->json('data.worksheets.0.error_count'));
+        $this->assertNotEmpty($response->json('data.worksheets.0.errors.0.reason'));
+    }
+
+    public function test_inspect_xlsx_reports_unrecognized_header(): void
+    {
+        $uploaded = $this->spreadsheetUpload([
+            ['Foo', 'Bar'],
+            ['1', '2'],
+        ], 'salah-header.xlsx', 'Sheet1');
+
+        $response = $this->inspectImport(['file' => $uploaded])
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $this->assertFalse($response->json('data.worksheets.0.processable'));
+        $this->assertSame(1, $response->json('data.worksheets.0.error_count'));
+        $this->assertStringContainsString('Header tidak dikenali', (string) $response->json('data.worksheets.0.note'));
+    }
+
+    public function test_inspect_rejects_empty_file(): void
+    {
+        $response = $this->inspectImport([
+            'file' => UploadedFile::fake()->createWithContent('kosong.csv', ''),
+        ])->assertStatus(422);
+
+        $this->assertStringContainsString('File kosong', (string) $response->json('message'));
+    }
+
+    public function test_inspect_rejects_corrupt_file(): void
+    {
+        $response = $this->inspectImport([
+            'file' => UploadedFile::fake()->createWithContent('rusak.xlsx', "PK\x03\x04garbage"),
+        ])->assertStatus(422);
+
+        $this->assertStringContainsString('tidak dapat dibaca', (string) $response->json('message'));
+    }
+
+    public function test_import_and_inspect_ruangan_success_and_rejects_partial_invalid_rows(): void
+    {
+        $validFile = $this->spreadsheetUpload([
+            ['Kode Ruangan', 'Status Ruangan'],
+            ['E-201', 'Aktif'],
+            ['R.102', 'Nonaktif'],
+        ], 'ruangan-valid.xlsx', 'Data Ruangan');
+
+        $this->inspectImport(['file' => $validFile])
+            ->assertOk()
+            ->assertJsonPath('data.worksheets.0.type', 'ruangan')
+            ->assertJsonPath('data.worksheets.0.type_label', 'Data Ruangan')
+            ->assertJsonPath('data.worksheets.0.processable', true)
+            ->assertJsonPath('data.worksheets.0.valid_count', 2)
+            ->assertJsonPath('data.worksheets.0.error_count', 0);
+
+        $this->import(['file' => $validFile])
+            ->assertOk()
+            ->assertJsonPath('data.type', 'ruangan')
+            ->assertJsonPath('data.created', 2)
+            ->assertJsonPath('data.errors', 0);
+
+        $this->assertDatabaseHas('ruangan', ['kode' => 'E-201', 'status' => 'Aktif']);
+        $this->assertDatabaseHas('ruangan', ['kode' => 'R.102', 'status' => 'Nonaktif']);
+
+        // Import yang mengandung 1 baris valid + 1 baris gagal harus membatalkan seluruh import (tidak ada simpan parsial).
+        $invalidFile = $this->spreadsheetUpload([
+            ['Kode Ruangan', 'Status Ruangan'],
+            ['R.103', 'Aktif'],
+            ['R.104', 'StatusSalah'],
+            ['E-201', 'Aktif'],
+        ], 'ruangan-invalid.xlsx', 'Data Ruangan');
+
+        $this->import(['file' => $invalidFile])
+            ->assertOk()
+            ->assertJsonPath('data.created', 0)
+            ->assertJsonPath('data.errors', 2);
+
+        $this->assertDatabaseMissing('ruangan', ['kode' => 'R.103']);
+        $this->assertSame(2, Ruangan::query()->count());
     }
 }

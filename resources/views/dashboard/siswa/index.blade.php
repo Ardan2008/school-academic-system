@@ -81,6 +81,7 @@
 @endphp
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     <div data-dashboard class="space-y-6 sm:space-y-8">
         <x-dashboard.animations />
 
@@ -189,7 +190,7 @@
 
         {{-- Baris 2: tugas belum dikumpulkan (3/5) + notifikasi (2/5) --}}
         <div class="grid grid-cols-1 items-start gap-5 sm:gap-6 xl:grid-cols-5">
-            <div data-region="tugas" data-reveal style="--d: .35s" class="min-w-0 xl:col-span-3">
+            <div data-region="tugas" data-pagination-region="siswa-tugas" data-reveal style="--d: .35s" class="min-w-0 xl:col-span-3">
                 <div class="flex min-w-0 flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
                     <div class="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
                         <div class="min-w-0">
@@ -275,13 +276,11 @@
                         @endforelse
                     </div>
 
-                    @if (($tugasPaginasi ?? null) && $tugasPaginasi->total() > $tugasPaginasi->perPage())
-                        <x-ui.table-footer :paginator="$tugasPaginasi" label="tugas" />
-                    @endif
+                    <x-ui.table-footer :paginator="$tugasPaginasi" label="tugas" :tampilSelalu="true" />
                 </div>
             </div>
 
-            <div data-region="notifikasi" data-reveal style="--d: .4s" class="min-w-0 xl:col-span-2">
+            <div data-region="notifikasi" data-pagination-region="siswa-notifikasi" data-reveal style="--d: .4s" class="min-w-0 xl:col-span-2">
                 <div class="flex min-w-0 flex-col rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
                     <div class="flex items-center justify-between gap-3 p-5 sm:p-6">
                         <h3 class="text-sm font-semibold text-slate-900">Notifikasi Terbaru</h3>
@@ -303,12 +302,14 @@
                             <p class="px-5 py-14 text-center text-sm text-slate-400">Belum ada notifikasi baru.</p>
                         @endforelse
                     </div>
+
+                    <x-ui.table-footer :paginator="$notifikasiPaginasi" label="notifikasi" :tampilSelalu="true" />
                 </div>
             </div>
         </div>
 
         {{-- Baris 3: aktivitas terbaru --}}
-        <div data-region="aktivitas" data-reveal style="--d: .45s" class="rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
+        <div data-region="aktivitas" data-pagination-region="siswa-aktivitas" data-reveal style="--d: .45s" class="rounded-2xl border border-slate-100 bg-white shadow-md shadow-slate-200/60">
             <div class="flex items-center justify-between gap-3 p-5 sm:p-6">
                 <div class="min-w-0">
                     <h3 class="text-sm font-semibold text-slate-900">Aktivitas Terbaru</h3>
@@ -395,9 +396,7 @@
                 </table>
             </div>
 
-            @if (($aktivitasPaginasi ?? null) && $aktivitasPaginasi->total() > 0)
-                <x-ui.table-footer :paginator="$aktivitasPaginasi" label="aktivitas" />
-            @endif
+            <x-ui.table-footer :paginator="$aktivitasPaginasi" label="aktivitas" :tampilSelalu="true" />
         </div>
     </div>
 @endsection

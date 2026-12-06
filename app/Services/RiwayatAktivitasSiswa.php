@@ -6,6 +6,7 @@ use App\Models\JadwalPelajaran;
 use App\Models\PengumpulanTugas;
 use App\Models\Pengumuman;
 use App\Models\User;
+use App\Support\Periode;
 use App\Support\Waktu;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -89,8 +90,12 @@ class RiwayatAktivitasSiswa
             ]);
         }
 
+        $periode = Periode::periodeSekarang();
         $jadwal = JadwalPelajaran::query()
             ->untukRombel($siswa->kelas, $siswa->jurusan)
+            ->where('tahun_ajaran', $periode['tahun_ajaran'])
+            ->where('semester', $periode['semester'])
+            ->published()
             ->with(['mataPelajaran', 'guru'])
             ->get();
 

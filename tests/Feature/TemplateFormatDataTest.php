@@ -20,9 +20,11 @@ class TemplateFormatDataTest extends TestCase
     use InteractsWithSpreadsheet;
     use RefreshDatabase;
 
+    protected ?User $adminAccount = null;
+
     protected function admin(): User
     {
-        return User::factory()->create([
+        return $this->adminAccount ??= User::factory()->create([
             'email' => 'administrator@example.com',
             'role' => 'admin',
             'must_change_password' => false,
@@ -91,7 +93,8 @@ class TemplateFormatDataTest extends TestCase
             ->assertSee('Data Siswa')
             ->assertSee('Data Kelas')
             ->assertSee('Data Jurusan')
-            ->assertSee('Data Mata Pelajaran');
+            ->assertSee('Data Mata Pelajaran')
+            ->assertSee('Data Ruangan');
     }
 
     public function test_satu_template_menghasilkan_xlsx_dengan_header_contoh_dan_petunjuk(): void
@@ -115,17 +118,45 @@ class TemplateFormatDataTest extends TestCase
             $this->assertSame(['Data Guru', 'Petunjuk'], $workbook->getSheetNames());
 
             $rows = $workbook->getSheet(0)->toArray();
-            $this->assertSame(['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Status'], $rows[0]);
-            $this->assertSame('Contoh Guru Pertama', $rows[1][1]);
-            $this->assertSame('Aktif', $rows[1][4]);
+            $this->assertSame(['NIP', 'Nama', 'Email', 'Mata Pelajaran', 'Kelas yang Diampu', 'Status'], $rows[0]);
+            $this->assertSame('Budi Santoso, S.Pd.', $rows[1][1]);
+            $this->assertSame('Aktif', $rows[1][5]);
 
             $petunjuk = $workbook->getSheet(1)->toArray();
             $this->assertStringContainsString(
-                'Semua kolom wajib diisi',
+                'Kelas yang Diampu',
                 $this->gabungBukuKerja($petunjuk)
             );
         } finally {
             @unlink($path);
+        }
+    }
+
+    public function test_template_jurusan_dan_kelas_menggunakan_struktur_kolom_terbaru(): void
+    {
+        Jurusan::create(['nama' => 'Rekayasa Perangkat Lunak', 'status' => 'aktif']);
+        User::factory()->guru()->create(['name' => 'Budi Santoso, S.Pd.']);
+
+        $jurusan = $this->unduh(['jurusan'])->assertOk();
+        $kelas = $this->unduh(['kelas'])->assertOk();
+
+        $jurusanPath = $this->simpanSementara($this->kontenRespons($jurusan));
+        $kelasPath = $this->simpanSementara($this->kontenRespons($kelas));
+
+        try {
+            $jurusanRows = IOFactory::load($jurusanPath)->getSheet(0)->toArray();
+            $this->assertSame(['No', 'Jurusan', 'Status'], $jurusanRows[0]);
+            $this->assertSame('1', (string) $jurusanRows[1][0]);
+            $this->assertSame('Aktif', (string) $jurusanRows[1][2]);
+
+            $kelasRows = IOFactory::load($kelasPath)->getSheet(0)->toArray();
+            $this->assertSame(['No', 'Kelas', 'Jurusan', 'Wali Kelas'], $kelasRows[0]);
+            $this->assertSame('1', (string) $kelasRows[1][0]);
+            $this->assertSame('10-1', (string) $kelasRows[1][1]);
+            $this->assertSame('Rekayasa Perangkat Lunak', (string) $kelasRows[1][2]);
+        } finally {
+            @unlink($jurusanPath);
+            @unlink($kelasPath);
         }
     }
 
@@ -137,6 +168,7 @@ class TemplateFormatDataTest extends TestCase
             'kelas',
             'jurusan',
             'mata_pelajaran',
+            'ruangan',
         ])->assertOk();
 
         $this->assertStringContainsString(
@@ -150,7 +182,7 @@ class TemplateFormatDataTest extends TestCase
         try {
             $zip = new ZipArchive;
             $this->assertTrue($zip->open($path) === true);
-            $this->assertSame(5, $zip->numFiles);
+            $this->assertSame(6, $zip->numFiles);
 
             foreach ([
                 'Template_Data_Guru.xlsx',
@@ -158,6 +190,7 @@ class TemplateFormatDataTest extends TestCase
                 'Template_Data_Kelas.xlsx',
                 'Template_Data_Jurusan.xlsx',
                 'Template_Data_Mata_Pelajaran.xlsx',
+                'Template_Data_Ruangan.xlsx',
             ] as $filename) {
                 $this->assertNotFalse($zip->locateName($filename), "File {$filename} tidak ada di ZIP.");
             }
@@ -171,6 +204,11 @@ class TemplateFormatDataTest extends TestCase
     public function test_template_guru_dapat_diimpor_ulang(): void
     {
         MataPelajaran::create(['kode' => 'MAT', 'nama' => 'Matematika']);
+        Jurusan::create(['nama' => 'Rekayasa Perangkat Lunak', 'status' => 'aktif']);
+        Jurusan::create(['nama' => 'Teknik Komputer Jaringan', 'status' => 'aktif']);
+        KelasRombel::create(['kelas' => '10-1', 'jurusan' => 'Rekayasa Perangkat Lunak']);
+        KelasRombel::create(['kelas' => '10-2', 'jurusan' => 'Rekayasa Perangkat Lunak']);
+        KelasRombel::create(['kelas' => '11-1', 'jurusan' => 'Teknik Komputer Jaringan']);
 
         $result = $this->imporTemplate('guru');
 
@@ -179,9 +217,11 @@ class TemplateFormatDataTest extends TestCase
         $this->assertCount(0, $result['errors']);
         $this->assertDatabaseHas('users', [
             'nip' => '198001012005011001',
-            'name' => 'Contoh Guru Pertama',
+            'name' => 'Budi Santoso, S.Pd.',
             'mata_pelajaran' => 'Matematika',
+            'penugasan_diatur' => 1,
         ]);
+        $this->assertDatabaseCount('penugasan_mengajar', 3);
     }
 
     public function test_template_siswa_dapat_diimpor_ulang(): void
@@ -205,6 +245,7 @@ class TemplateFormatDataTest extends TestCase
     public function test_template_kelas_dapat_diimpor_ulang(): void
     {
         Jurusan::create(['nama' => 'Rekayasa Perangkat Lunak', 'status' => 'aktif']);
+        User::factory()->guru()->create(['name' => 'Budi Santoso, S.Pd.']);
 
         $result = $this->imporTemplate('kelas');
 
@@ -225,7 +266,7 @@ class TemplateFormatDataTest extends TestCase
         $this->assertCount(1, $result['created']);
         $this->assertCount(0, $result['errors']);
         $this->assertDatabaseHas('jurusan', [
-            'nama' => 'Teknik Komputer dan Jaringan',
+            'nama' => 'Rekayasa Perangkat Lunak',
             'status' => 'aktif',
         ]);
     }
@@ -240,6 +281,40 @@ class TemplateFormatDataTest extends TestCase
         $this->assertDatabaseHas('mata_pelajaran', [
             'kode' => 'MAT',
             'nama' => 'Matematika',
+        ]);
+    }
+
+    public function test_template_ruangan_menghasilkan_struktur_kolom_sesuai_dan_dapat_diimpor_ulang(): void
+    {
+        $response = $this->unduh(['ruangan'])->assertOk();
+
+        $this->assertStringContainsString(
+            'attachment; filename="Template_Data_Ruangan.xlsx"',
+            (string) $response->headers->get('content-disposition')
+        );
+
+        $path = $this->simpanSementara($this->kontenRespons($response));
+
+        try {
+            $workbook = IOFactory::load($path);
+            $this->assertSame(['Data Ruangan', 'Petunjuk'], $workbook->getSheetNames());
+
+            $rows = $workbook->getSheet(0)->toArray();
+            $this->assertSame(['Kode Ruangan', 'Status Ruangan'], $rows[0]);
+            $this->assertSame('E-201', $rows[1][0]);
+            $this->assertSame('Aktif', $rows[1][1]);
+        } finally {
+            @unlink($path);
+        }
+
+        $result = $this->imporTemplate('ruangan');
+
+        $this->assertSame('ruangan', $result['type']);
+        $this->assertCount(1, $result['created']);
+        $this->assertCount(0, $result['errors']);
+        $this->assertDatabaseHas('ruangan', [
+            'kode' => 'E-201',
+            'status' => 'Aktif',
         ]);
     }
 }

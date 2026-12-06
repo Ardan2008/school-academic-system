@@ -13,6 +13,13 @@
         ->mapWithKeys(fn (array $item) => [(int) $item['sesi_id'] => $item['kelas'].($item['jurusan_singkat'] !== '' ? ' '.$item['jurusan_singkat'] : '')])
         ->all();
     $ruangTersedia = collect($items)->pluck('ruang')->filter()->unique()->sort()->values();
+    $opsiKelasForm = collect($rombelOptions)
+        ->map(fn (array $item): array => [
+            'value' => $item['value'],
+            'label' => $item['label'],
+            'attributes' => ['data-mapel' => (string) $item['mapel_id']],
+        ])
+        ->all();
 @endphp
 
 <div id="jadwal-overlay"
@@ -71,15 +78,17 @@
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                    <label for="jadwal-rombel" class="mb-1.5 block text-xs font-bold jg-title">Kelas <span class="text-[#A3261C]">*</span></label>
-                    <select id="jadwal-rombel" name="rombel" required class="jg-select w-full">
-                        <option value="">Pilih kelas</option>
-                        @foreach ($rombelOptions as $opsi)
-                            <option value="{{ $opsi['value'] }}" data-mapel="{{ $opsi['mapel_id'] }}" @selected($oldRombelModal === $opsi['value'])>
-                                {{ $opsi['label'] }}
-                            </option>
-                        @endforeach
-                    </select>
+                    <label for="jadwal-rombel-trigger" class="mb-1.5 block text-xs font-bold jg-title">Kelas <span class="text-[#A3261C]">*</span></label>
+                    <x-ui.kelas-selector id="jadwal-rombel"
+                                         name="rombel"
+                                         mode="form"
+                                         title=""
+                                         placeholder="Pilih kelas"
+                                         wrapper-class="w-full"
+                                         select-class="jg-select w-full"
+                                         :options="$opsiKelasForm"
+                                         :selected="$oldRombelModal"
+                                         :required="true" />
                 </div>
 
                 <div>

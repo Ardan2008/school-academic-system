@@ -10,20 +10,16 @@
         $periodeLabel = \App\Support\Periode::label($periode['tahun_ajaran'], $periode['semester']);
         $bisaTambah = $mapel->isNotEmpty() && $rombelOptions->isNotEmpty();
         $bukaModalAwal = $bukaModal || $errors->any();
-        $itemsTampil = $hari !== null
-            ? array_values(array_filter($items, fn (array $item) => $item['hari'] === $hari))
-            : $items;
+        // Hari pada URL hanya menentukan hari yang difokuskan/dipilih pada filter.
+        // Kirim semua jadwal kepada kalender agar hari lain tetap bisa ditampilkan.
+        $itemsTampil = $items;
         $perHariTampil = collect($hariAktif)
             ->mapWithKeys(fn (string $nama) => [
                 $nama => collect($itemsTampil)->where('hari', $nama)->values()->all(),
             ])
             ->all();
-        $saranTampil = $hari !== null
-            ? array_values(array_filter($saran, fn (array $item) => $item['hari'] === $hari))
-            : $saran;
-        $bentrokTampil = $hari !== null
-            ? array_values(array_filter($bentrokGroups, fn (array $grup) => $grup['hari'] === $hari))
-            : $bentrokGroups;
+        $saranTampil = $saran;
+        $bentrokTampil = $bentrokGroups;
         $jsonItems = json_encode($itemsTampil, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $jsonHari = json_encode($hariAktif, JSON_UNESCAPED_UNICODE);
         $jsonSesi = json_encode(
@@ -56,9 +52,10 @@
     <div id="jadwal-guru-page"
          class="jadwal-guru-page"
          data-jadwal-page
-         data-role="guru"
-         data-dashboard
-         data-buka-modal="0"
+          data-role="guru"
+          data-dashboard
+          data-konfirmasi-popup="standar"
+          data-buka-modal="0"
          data-mode-awal="{{ $formJadwal ? 'edit' : 'tambah' }}"
          data-jam-lama="{{ $formJadwal ? substr((string) $formJadwal->jam_mulai, 0, 5).'–'.substr((string) $formJadwal->jam_selesai, 0, 5) : '' }}"
          data-mapel-awal-id="{{ $mapelForm?->id ?? '' }}"
@@ -83,44 +80,128 @@
         @endif
 
         {{-- B. Baris kontrol --}}
-        <div class="jg-controls flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-                <p class="jg-eyebrow">Periode Pembelajaran</p>
-                <button type="button" class="jg-btn jg-btn-outline mt-1.5" data-periode-button aria-label="Periode pembelajaran {{ $periodeLabel }}">
-                    <x-lucide-calendar-days class="h-4 w-4 text-[var(--jg-blue)]" aria-hidden="true" />
-                    {{ $periodeLabel }}
-                </button>
-            </div>
+        <div class="jg-controls">
+            <div class="flex flex-col gap-4 sm:gap-5">
 
-            <div class="flex flex-wrap items-center gap-2">
-                <div class="jg-segmented" role="group" aria-label="Pilihan tampilan jadwal">
-                    <button type="button" class="jg-seg" data-view-pilih="minggu" aria-pressed="true">Minggu</button>
-                    <button type="button" class="jg-seg" data-view-pilih="hari" aria-pressed="false">Hari</button>
-                    <button type="button" class="jg-seg" data-view-pilih="daftar" aria-pressed="false">Daftar</button>
+                {{-- Periode Pembelajaran --}}
+                <div class="w-fit">
+                    <p class="jg-eyebrow">Periode Pembelajaran</p>
+
+                    <button
+                        type="button"
+                        class="jg-btn jg-btn-outline mt-1.5"
+                        data-periode-button
+                        aria-label="Periode pembelajaran {{ $periodeLabel }}"
+                    >
+                        <x-lucide-calendar-days
+                            class="h-4 w-4 text-[var(--jg-blue)]"
+                            aria-hidden="true"
+                        />
+
+                        {{ $periodeLabel }}
+                    </button>
                 </div>
-                <button type="button"
+
+                {{-- Navigasi Tampilan dan Tombol Aksi --}}
+                <x-ui.page-header-divider
+                    class="flex flex-wrap items-center gap-2"
+                >
+                    <div
+                        class="jg-segmented"
+                        role="group"
+                        aria-label="Pilihan tampilan jadwal"
+                    >
+                        <button
+                            type="button"
+                            class="jg-seg"
+                            data-view-pilih="minggu"
+                            aria-pressed="true"
+                        >
+                            Minggu
+                        </button>
+
+                        <button
+                            type="button"
+                            class="jg-seg"
+                            data-view-pilih="hari"
+                            aria-pressed="false"
+                        >
+                            Hari
+                        </button>
+
+                        <button
+                            type="button"
+                            class="jg-seg"
+                            data-view-pilih="daftar"
+                            aria-pressed="false"
+                        >
+                            Daftar
+                        </button>
+                    </div>
+
+                    {{-- Export Excel --}}
+                    <button
+                        type="button"
                         id="jadwal-ekspor"
                         data-ekspor
                         data-state="idle"
                         aria-live="polite"
-                         data-export-url="{{ route($routeNames['export'], $hari ? ['hari' => $hari] : []) }}"
-
+                        data-export-url="{{ route($routeNames['export'], $hari ? ['hari' => $hari] : []) }}"
                         title="Unduh jadwal mengajar periode berjalan dalam format Excel"
-                        class="jg-ekspor relative inline-flex h-10 shrink-0 items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-lg border border-blue-300 bg-white px-4 text-xs font-medium text-primary-60 transition hover:bg-blue-50 sm:h-9 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60">
-                    <span data-ekspor-kilau class="jg-ekspor-kilau" aria-hidden="true"></span>
-                    <x-lucide-download data-ekspor-ikon="idle" class="jg-ekspor-ikon h-4 w-4" aria-hidden="true" />
-                    <svg data-ekspor-ikon="muat" class="jg-ekspor-ikon h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
-                        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                    </svg>
-                    <x-lucide-check data-ekspor-ikon="sukses" class="jg-ekspor-ikon h-4 w-4" aria-hidden="true" />
-                    <span data-ekspor-label>Export Excel</span>
-                </button>
-                @if ($bisaKelola)
-                    <button type="button" class="jg-btn jg-btn-primary" data-tambah-jadwal-trigger @disabled(! $bisaTambah)>
-                        <x-lucide-plus class="h-4 w-4" aria-hidden="true" />
-                        Tambah Jadwal
+                        class="jg-ekspor relative inline-flex h-10 shrink-0 items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-lg border border-blue-300 bg-white px-4 text-xs font-medium text-primary-60 transition hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60 sm:h-9 sm:text-sm"
+                    >
+                        <span
+                            data-ekspor-kilau
+                            class="jg-ekspor-kilau"
+                            aria-hidden="true"
+                        ></span>
+
+                        <x-lucide-download
+                            data-ekspor-ikon="idle"
+                            class="jg-ekspor-ikon h-4 w-4"
+                            aria-hidden="true"
+                        />
+
+                        <svg
+                            data-ekspor-ikon="muat"
+                            class="jg-ekspor-ikon h-4 w-4 animate-spin"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.5"
+                            stroke-linecap="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                        </svg>
+
+                        <x-lucide-check
+                            data-ekspor-ikon="sukses"
+                            class="jg-ekspor-ikon h-4 w-4"
+                            aria-hidden="true"
+                        />
+
+                        <span data-ekspor-label>Export Excel</span>
                     </button>
-                @endif
+
+                    {{-- Tambah Jadwal --}}
+                    @if ($bisaKelola)
+                        <button
+                            type="button"
+                            class="jg-btn jg-btn-primary"
+                            data-tambah-jadwal-trigger
+                            @disabled(! $bisaTambah)
+                        >
+                            <x-lucide-plus
+                                class="h-4 w-4"
+                                aria-hidden="true"
+                            />
+
+                            Tambah Jadwal
+                        </button>
+                    @endif
+                </x-ui.page-header-divider>
+
             </div>
         </div>
 
@@ -242,5 +323,7 @@
             ])
             @include('dashboard.guru.jadwal-pelajaran.partials.form', ['items' => $itemsTampil])
         @endif
+
+        <x-ui.konfirmasi-popup />
     </div>
 @endsection

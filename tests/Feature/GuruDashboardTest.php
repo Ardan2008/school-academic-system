@@ -219,24 +219,19 @@ class GuruDashboardTest extends TestCase
         $this->assertStringContainsString('Siswa 6', $halamanDua);
     }
 
-    public function test_perlu_perhatian_tanpa_footer_paginasi_saat_data_kurang(): void
+    public function test_perlu_perhatian_menampilkan_info_tanpa_navigasi_saat_data_kurang(): void
     {
         $guru = $this->guru('Matematika');
         $mapel = $this->mapel('Matematika');
         $this->nilai($this->siswa('12-1', 'Budi Santoso'), $mapel, 55);
 
-        $html = $this->actingAs($guru, 'guru')
-            ->get(route('dashboard.guru.index'))
-            ->assertOk()
-            ->getContent();
+        $region = $this->region(
+            $this->actingAs($guru, 'guru')->get(route('dashboard.guru.index')),
+            'perhatian',
+        );
 
-        $mulai = strpos($html, 'data-region="perhatian"');
-        $this->assertNotFalse($mulai, 'Region [perhatian] tidak ditemukan.');
-        $selesai = strpos($html, 'data-region="', $mulai + 1);
-        $region = $selesai === false ? substr($html, $mulai) : substr($html, $mulai, $selesai - $mulai);
-
-        // Hanya satu halaman, jadi footer paginasi tidak perlu dirender.
-        $this->assertStringNotContainsString('data-table-footer', $region);
+        $this->assertStringContainsString('Menampilkan 1–1 dari 1 siswa', $region);
+        $this->assertStringNotContainsString('data-pagination-link', $region);
     }
 
     public function test_non_guru_tidak_bisa_membuka_dashboard_guru(): void

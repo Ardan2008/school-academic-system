@@ -556,6 +556,7 @@ confirmButtonText: 'Coba Lagi',
 
                     await Swal.fire({
                         icon: 'success',
+                        saskansaTungguToast: true,
                         title: 'Password Berhasil Dibuat',
                         text: 'Password kamu berhasil diperbarui. Selamat datang di SASKANSA!',
                         showConfirmButton: false,

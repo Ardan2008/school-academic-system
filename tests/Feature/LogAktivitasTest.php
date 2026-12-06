@@ -51,12 +51,41 @@ class LogAktivitasTest extends TestCase
             ->assertSee('Role')
             ->assertSee('Semua Role')
             ->assertSee('Jenis Aktivitas')
+            ->assertSee('Perubahan Data Guru')
             ->assertSee('Dari Tanggal')
             ->assertSee('Sampai Tanggal')
             ->assertSee('placeholder="Pilih tanggal mulai"', false)
             ->assertSee('placeholder="Pilih tanggal akhir"', false)
             ->assertSee('Maksimal 10 data per halaman')
             ->assertSee('Riwayat tidak dapat diubah');
+    }
+
+    public function test_halaman_log_aktivitas_memiliki_pagination_ajax_dan_skeleton(): void
+    {
+        foreach (range(1, 12) as $i) {
+            $this->log('admin', 'Admin Pagination '.$i, ActivityLog::TIPE_MANAJEMEN_AKUN, 'Aktivitas pagination '.$i, now()->subMinutes(12 - $i));
+        }
+
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->get(route('dashboard.admin.log-aktivitas.index'))
+            ->assertOk()
+            ->assertSee('data-pagination-region="log-aktivitas"', false)
+            ->assertSee('data-pagination-filter', false)
+            ->assertSee('data-pagination-link', false)
+            ->assertSee('Menampilkan 1–10 dari 12 aktivitas')
+            ->assertViewHas('logs', function ($logs) {
+                return $logs->perPage() === 10
+                    && $logs->count() === 10
+                    && $logs->lastPage() === 2
+                    && $logs->first()->description === 'Aktivitas pagination 12';
+            });
+
+        $this->actingAs($admin)
+            ->get(route('dashboard.admin.log-aktivitas.index', ['search' => 'pagination 12', 'page' => 4]))
+            ->assertOk()
+            ->assertSee('Menampilkan 1–1 dari 1 aktivitas');
     }
 
     public function test_guru_dan_siswa_tidak_dapat_membuka_halaman_log_aktivitas(): void
@@ -324,7 +353,7 @@ class LogAktivitasTest extends TestCase
             'must_change_password' => false,
         ]);
 
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'login.log@example.com',
             'password' => 'admin123',
@@ -337,7 +366,7 @@ class LogAktivitasTest extends TestCase
             'description' => 'Berhasil login ke sistem.',
         ]);
 
-        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->post(route('logout'))->assertRedirect(route('admin.login'));
 
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $admin->id,
@@ -397,5 +426,86 @@ class LogAktivitasTest extends TestCase
             'role' => 'siswa',
             'activity_type' => ActivityLog::TIPE_KENDALA_AKUN,
         ]);
+    }
+
+    public function test_log_aktivitas_menampilkan_aktivitas_jadwal_yang_sudah_diterjemahkan(): void
+    {
+        $isi = [
+            'batch' => 'batch-tampilan',
+            'aksi' => 'publikasi',
+            'jumlah' => 1,
+            'guru' => 'Budi Santoso, S.Pd.',
+            'jadwal_id' => 4,
+            'sebelum' => [
+                'guru' => 'Budi Santoso, S.Pd.',
+                'mapel' => 'Matematika',
+                'rombel' => '12 RPL',
+                'hari' => 'Senin',
+                'jam' => '07.00–08.30',
+                'ruang' => '12',
+            ],
+            'sesudah' => [
+                'guru' => 'Budi Santoso, S.Pd.',
+                'mapel' => 'Matematika',
+                'rombel' => '12 RPL',
+                'hari' => 'Senin',
+                'jam' => '07.00–08.30',
+                'ruang' => '12',
+            ],
+        ];
+
+        $this->log(
+            'guru',
+            'Budi Santoso, S.Pd.',
+            ActivityLog::TIPE_JADWAL_PENYESUAIAN,
+            'JADWAL_REVISI_V1|'.json_encode($isi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        );
+
+        $this->actingAs($this->admin())
+            ->get(route('dashboard.admin.log-aktivitas.index'))
+            ->assertOk()
+            ->assertSee('Publikasi Jadwal Mengajar')
+            ->assertSee('Budi Santoso, S.Pd. memublikasikan Matematika · kelas 12 RPL · Senin · pukul 07.00–08.30 · ruang 12.')
+            ->assertDontSee('JADWAL_REVISI_V1')
+            ->assertDontSee('"aksi"');
+    }
+
+    public function test_dashboard_admin_menampilkan_aktivitas_terbaru_yang_sudah_diterjemahkan(): void
+    {
+        $isi = [
+            'batch' => 'batch-dashboard',
+            'aksi' => 'hapus',
+            'jumlah' => 1,
+            'guru' => 'Siti Aminah',
+            'jadwal_id' => 8,
+            'sebelum' => [
+                'guru' => 'Siti Aminah',
+                'mapel' => 'Bahasa Indonesia',
+                'rombel' => '10 TKJ',
+                'hari' => 'Rabu',
+                'jam' => '10.15–11.45',
+                'ruang' => 'R1',
+            ],
+            'sesudah' => [],
+        ];
+
+        $this->log(
+            'guru',
+            'Siti Aminah',
+            ActivityLog::TIPE_JADWAL_PENYESUAIAN,
+            'JADWAL_REVISI_V1|'.json_encode($isi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        );
+
+        $this->actingAs($this->admin())
+            ->get(route('dashboard.admin.index'))
+            ->assertOk()
+            ->assertSee('Penghapusan Jadwal Mengajar')
+            ->assertDontSee('JADWAL_REVISI_V1')
+            ->assertViewHas('recentActivities', function ($activities) {
+                $pertama = $activities->first();
+
+                return $pertama['judul'] === 'Penghapusan Jadwal Mengajar'
+                    && $pertama['detail'] === 'Siti Aminah menghapus Bahasa Indonesia · kelas 10 TKJ · Rabu · pukul 10.15–11.45 · ruang R1.';
+            });
     }
 }

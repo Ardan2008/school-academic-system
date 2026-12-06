@@ -6,6 +6,7 @@ use App\Models\MataPelajaran;
 use App\Models\PenugasanMengajar;
 use App\Models\User;
 use App\Support\Kelas;
+use App\Support\NamaJurusan;
 use Illuminate\Support\Collection;
 
 class PenugasanMengajarService
@@ -57,15 +58,12 @@ class PenugasanMengajarService
     public function mapelDiampu(User $guru): Collection
     {
         if ($this->sudahDiatur($guru)) {
-            $ids = PenugasanMengajar::query()
-                ->where('guru_id', $guru->id)
-                ->pluck('mata_pelajaran_id')
-                ->all();
-
-            return MataPelajaran::query()
-                ->whereIn('id', $ids)
-                ->orderBy('nama')
-                ->get();
+            return $this->assignments($guru)
+                ->map(fn (PenugasanMengajar $item) => $item->mataPelajaran)
+                ->filter()
+                ->unique('id')
+                ->sortBy('nama', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values();
         }
 
         return $this->mapelTersedia($guru);
@@ -77,20 +75,13 @@ class PenugasanMengajarService
             return collect();
         }
 
-        return PenugasanMengajar::query()
-            ->join('kelas', 'kelas.id', '=', 'penugasan_mengajar.kelas_id')
-            ->where('penugasan_mengajar.guru_id', $guru->id)
-            ->orderBy('kelas.jurusan')
-            ->orderBy('kelas.kelas')
-            ->get([
-                'penugasan_mengajar.mata_pelajaran_id',
-                'kelas.kelas',
-                'kelas.jurusan',
-            ])
-            ->map(fn (PenugasanMengajar $penugasan) => [
-                'mata_pelajaran_id' => (int) $penugasan->mata_pelajaran_id,
-                'kelas' => Kelas::normalize((string) $penugasan->kelas),
-                'jurusan' => trim((string) $penugasan->jurusan),
+        return $this->assignments($guru)
+            ->filter(fn (PenugasanMengajar $item) => $item->kelas !== null)
+            ->sortBy(fn (PenugasanMengajar $item) => mb_strtolower(trim((string) $item->kelas->jurusan).' '.Kelas::normalize((string) $item->kelas->kelas)))
+            ->map(fn (PenugasanMengajar $item) => [
+                'mata_pelajaran_id' => (int) $item->mata_pelajaran_id,
+                'kelas' => Kelas::normalize((string) $item->kelas->kelas),
+                'jurusan' => trim((string) $item->kelas->jurusan),
             ])
             ->values();
     }
@@ -115,11 +106,17 @@ class PenugasanMengajarService
             ->join('kelas', 'kelas.id', '=', 'penugasan_mengajar.kelas_id')
             ->where('users.penugasan_diatur', true)
             ->where('kelas.kelas', $kelas)
-            ->when($jurusan !== '', fn ($query) => $query->where(function ($sub) use ($jurusan) {
-                $sub->whereNull('kelas.jurusan')
-                    ->orWhere('kelas.jurusan', '')
-                    ->orWhere('kelas.jurusan', $jurusan);
-            }))
+            ->when($jurusan !== '', function ($query) use ($jurusan): void {
+                $kandidat = NamaJurusan::kandidat($jurusan);
+
+                $query->where(function ($sub) use ($kandidat): void {
+                    $sub->whereNull('kelas.jurusan')->orWhere('kelas.jurusan', '');
+
+                    if ($kandidat !== []) {
+                        $sub->orWhereIn('kelas.jurusan', $kandidat);
+                    }
+                });
+            })
             ->get([
                 'penugasan_mengajar.guru_id',
                 'penugasan_mengajar.mata_pelajaran_id',
@@ -138,23 +135,16 @@ class PenugasanMengajarService
             return collect();
         }
 
-        return PenugasanMengajar::query()
-            ->join('mata_pelajaran', 'mata_pelajaran.id', '=', 'penugasan_mengajar.mata_pelajaran_id')
-            ->where('penugasan_mengajar.guru_id', $guru->id)
-            ->orderBy('mata_pelajaran.nama')
-            ->get([
-                'penugasan_mengajar.mata_pelajaran_id',
-                'penugasan_mengajar.kelas_id',
-                'mata_pelajaran.nama',
-                'mata_pelajaran.kode',
-            ])
+        return $this->assignments($guru)
+            ->filter(fn (PenugasanMengajar $item) => $item->mataPelajaran !== null)
             ->groupBy('mata_pelajaran_id')
             ->map(fn (Collection $items, int $mapelId) => [
                 'mata_pelajaran_id' => $mapelId,
-                'nama' => (string) $items->first()->nama,
-                'kode' => $items->first()->kode,
+                'nama' => (string) $items->first()->mataPelajaran->nama,
+                'kode' => $items->first()->mataPelajaran->kode,
                 'kelas_ids' => $items->pluck('kelas_id')->map(fn ($id) => (int) $id)->values()->all(),
             ])
+            ->sortBy('nama', SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
     }
 
@@ -164,34 +154,22 @@ class PenugasanMengajarService
             return collect();
         }
 
-        return PenugasanMengajar::query()
-            ->join('mata_pelajaran', 'mata_pelajaran.id', '=', 'penugasan_mengajar.mata_pelajaran_id')
-            ->join('kelas', 'kelas.id', '=', 'penugasan_mengajar.kelas_id')
-            ->where('penugasan_mengajar.guru_id', $guru->id)
-            ->orderBy('mata_pelajaran.nama')
-            ->orderBy('kelas.jurusan')
-            ->orderBy('kelas.kelas')
-            ->get([
-                'penugasan_mengajar.mata_pelajaran_id',
-                'penugasan_mengajar.kelas_id',
-                'mata_pelajaran.nama as mapel_nama',
-                'mata_pelajaran.kode as mapel_kode',
-                'kelas.kelas',
-                'kelas.jurusan',
-            ])
+        return $this->assignments($guru)
+            ->filter(fn (PenugasanMengajar $item) => $item->mataPelajaran !== null && $item->kelas !== null)
+            ->sortBy(fn (PenugasanMengajar $item) => mb_strtolower((string) $item->mataPelajaran->nama.' '.(string) $item->kelas->jurusan.' '.Kelas::normalize((string) $item->kelas->kelas)))
             ->groupBy('mata_pelajaran_id')
             ->map(function (Collection $items, int $mapelId): array {
                 $mapel = $items->first();
 
                 return [
                     'mata_pelajaran_id' => $mapelId,
-                    'nama' => (string) $mapel->mapel_nama,
-                    'kode' => $mapel->mapel_kode,
+                    'nama' => (string) $mapel->mataPelajaran->nama,
+                    'kode' => $mapel->mataPelajaran->kode,
                     'kelas' => $items
-                        ->map(fn ($item): array => [
+                        ->map(fn (PenugasanMengajar $item): array => [
                             'id' => (int) $item->kelas_id,
-                            'nama' => Kelas::normalize((string) $item->kelas),
-                            'jurusan' => trim((string) $item->jurusan),
+                            'nama' => Kelas::normalize((string) $item->kelas->kelas),
+                            'jurusan' => trim((string) $item->kelas->jurusan),
                         ])
                         ->unique(fn (array $item): int => $item['id'])
                         ->values()
@@ -199,5 +177,17 @@ class PenugasanMengajarService
                 ];
             })
             ->values();
+    }
+
+    /** Use eager-loaded teacher assignments when available to avoid per-row queries. */
+    private function assignments(User $guru): Collection
+    {
+        if (! $guru->relationLoaded('penugasanMengajar')) {
+            $guru->load('penugasanMengajar.mataPelajaran', 'penugasanMengajar.kelas');
+        } else {
+            $guru->loadMissing('penugasanMengajar.mataPelajaran', 'penugasanMengajar.kelas');
+        }
+
+        return $guru->penugasanMengajar;
     }
 }

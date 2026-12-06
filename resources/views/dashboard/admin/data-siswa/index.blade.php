@@ -4,7 +4,8 @@
 @section('subtitle', 'Dashboard Admin')
 
 @section('content')
-    <div id="siswa-page">
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
+    <div id="siswa-page" data-pagination-async>
 
         {{-- Kartu statistik --}}
         @php
@@ -140,14 +141,14 @@
                                     </div>
                                 </div>
                                 <div>
-                                    <label for="siswa-filter-rombel" class="{{ $filterLabel }}">Kelas / Rombel</label>
-                                    <div class="relative">
-                                        <select id="siswa-filter-rombel" data-filter-rombel disabled
-                                            class="h-10 w-full min-w-0 appearance-none rounded-lg border border-slate-200 bg-slate-50 px-3 pr-8 text-base text-slate-600 outline-none focus:border-primary-60 disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-100/70 sm:h-9 sm:text-sm">
-                                            <option value="">Semua Rombel</option>
-                                        </select>
-                                        <x-lucide-chevron-down class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                                    </div>
+                                    <label for="siswa-filter-rombel-trigger" class="{{ $filterLabel }}">Kelas / Rombel</label>
+                                    <x-ui.kelas-selector id="siswa-filter-rombel"
+                                                         title=""
+                                                         placeholder="Semua Rombel"
+                                                         wrapper-class="w-full"
+                                                         select-class="{{ $filterSelect }}"
+                                                         :disabled="true"
+                                                         :select-attributes="['data-filter-rombel' => '1']" />
                                 </div>
                                 <div>
                                     <label for="siswa-filter-status" class="{{ $filterLabel }}">Status</label>
@@ -202,8 +203,11 @@
             {{-- Daftar kartu: HP --}}
             <div data-card-body class="divide-y divide-slate-100 overflow-hidden border-t border-slate-100 px-4 md:hidden"></div>
 
-            {{-- Footer + pagination --}}
-            <x-ui.table-footer mini label="data" />
+            {{-- Footer lama disimpan untuk objek JavaScript; pagination asli dari server --}}
+            <div class="hidden" aria-hidden="true">
+                <x-ui.table-footer mini label="data" />
+            </div>
+            <x-ui.table-footer :paginator="$paginator" label="data" :tampilSelalu="true" />
         </div>
     </div>
 
@@ -380,8 +384,8 @@
                     <x-lucide-x class="h-4 w-4" />
                     Batal
                 </button>
-                <button type="submit" form="siswa-form" data-modal-save
-                    class="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-primary-60 px-6 text-sm font-medium text-white shadow-md shadow-primary-60/25 transition hover:bg-primary-70 active:scale-[.98] disabled:opacity-60 sm:flex-none">
+                <button type="submit" form="siswa-form" data-modal-save disabled
+                    class="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-primary-60 px-6 text-sm font-medium text-white shadow-md shadow-primary-60/25 transition hover:bg-primary-70 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none">
                     <x-lucide-save class="h-4 w-4" />
                     <span data-modal-save-text>Simpan</span>
                 </button>
@@ -764,7 +768,18 @@
     <script>
         (function () {
             // ===== Data dari PHP =====
-            const data = @json($siswaData);
+            let data = @json($siswaData);
+            let filters = @json($filters);
+            @php
+                $pagingData = [
+                    'current_page' => $paginator->currentPage(),
+                    'last_page' => $paginator->lastPage(),
+                    'from' => $paginator->firstItem(),
+                    'to' => $paginator->lastItem(),
+                    'total' => $paginator->total(),
+                ];
+            @endphp
+            let paging = @json($pagingData);
             const jurusanOpsi = data.jurusan_opsi || [];
             const idJurusanDariNama = (nama) => jurusanOpsi.find((o) => o.nama === nama)?.id ?? '';
             const kelasContoh = data.kelas_contoh || '12';
@@ -772,7 +787,7 @@
                 // Pola yang sama dengan validasi server, dikirim dari PHP supaya tidak berbeda antar sisi.
             const kelasRegex = new RegExp(data.kelas_pattern || '^(\\d{1,2})(?:-\\d{1,2})?$');
             let rows = data.siswa.slice();
-            const perPage = 5;
+            const perPage = 10;
 
             // ===== Password acak =====
             // Set karakter & panjang diambil dari server (App\Support\Credentials) agar formatnya
@@ -816,7 +831,38 @@
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[c]));
 
-            const state = { q: '', jurusan: '', tingkat: '', rombel: '', status: '', page: 1 };
+            const state = {
+                q: filters.q ?? '',
+                status: filters.status ?? '',
+                jurusan: filters.jurusan ?? '',
+                tingkat: filters.tingkat ?? '',
+                rombel: filters.rombel ?? '',
+                rombel_match: filters.rombel_match ?? '',
+                page: paging.current_page,
+            };
+
+            // Filter & pencarian sekarang dijalankan lewat URL, jadi halaman
+            // dimuat ulang oleh server dengan data yang sudah terpaginasi.
+            const paramsTanpaHalaman = () => {
+                const params = new URLSearchParams(window.location.search);
+                params.delete('page');
+                return params;
+            };
+
+            const navigasi = (params) => {
+                const query = params.toString();
+                const url = new URL(query ? `${location.pathname}?${query}` : location.pathname, location.href);
+                if (window.saskansaPagination?.navigasiHalamanAsync) {
+                    window.saskansaPagination.navigasiHalamanAsync({ url, root });
+                    return;
+                }
+                window.location.assign(url);
+            };
+
+            const aturParam = (params, key, value) => {
+                if (value) params.set(key, value);
+                else params.delete(key);
+            };
 
             // ID yang baru saja diubah/ditambah, supaya barisnya bisa diberi FLASH
             let flashId = null;
@@ -956,31 +1002,7 @@
                     </div>
                 </div>`;
 
-            // ===== Filter data =====
-            // Tingkat & rombel disaring terpisah; tingkat dengan satu kelas disaring lewat
-            // tingkatnya supaya kelas tersimpan "11-1" ikut terambil saat ditampilkan "11".
-            const filtered = () => {
-                const q = state.q.trim().toLowerCase();
-
-                return rows.filter((r) => {
-                    if (state.status && r.status !== state.status) return false;
-                    if (state.jurusan && r.jurusan !== state.jurusan) return false;
-                    if (state.tingkat && r.tingkat !== state.tingkat) return false;
-
-                    if (state.rombel) {
-                        const rombel = rombelDipilih(state.jurusan, state.tingkat, state.rombel);
-                        if (rombel && rombel.match === 'kelas' && r.kelas !== rombel.nilai) return false;
-                    }
-
-                    if (q && !(
-                        r.nama.toLowerCase().includes(q)
-                        || String(r.nis ?? '').includes(q)
-                        || (r.email || '').toLowerCase().includes(q)
-                    )) return false;
-
-                    return true;
-                });
-            };
+            // Penyaringan dilakukan server; `rows` sudah berisi halaman aktif.
 
             // Isi ulang <select>; nilai lama dipertahankan selama masih ada di daftar baru.
             const fillSelect = (sel, items, placeholder) => {
@@ -1076,26 +1098,23 @@
             const ACTIVE = 'bg-primary-60 font-semibold text-white';
             const IDLE   = 'hover:bg-slate-100 text-slate-600';
 
-            // render = false dipakai saat mengetik di pencarian supaya baris tidak berkedip
+            // render = false dipakai setelah perubahan lokal supaya baris tidak berkedip
             function render(animate = true) {
-                const list     = filtered();
-                const total    = list.length;
-                const last     = Math.max(1, Math.ceil(total / perPage));
-                state.page     = Math.min(state.page, last);
-
-                const start = (state.page - 1) * perPage;
-                const slice = list.slice(start, start + perPage);
+                const list  = rows;
+                const total = list.length;
+                const start = (paging.current_page - 1) * perPage;
+                const last  = Math.max(1, paging.last_page || 1);
 
                 tableBody.dataset.anim = animate ? 'on' : 'off';
                 cardBody.dataset.anim  = animate ? 'on' : 'off';
 
-                if (!slice.length) {
+                if (!list.length) {
                     const msg = 'Tidak ada data siswa yang cocok';
                     tableBody.innerHTML = `<tr><td colspan="8" class="siswa-empty px-4 py-12 text-center text-sm text-slate-400">${msg}</td></tr>`;
                     cardBody.innerHTML  = `<p class="siswa-empty py-10 text-center text-sm text-slate-400">${msg}</p>`;
                 } else {
-                    tableBody.innerHTML = slice.map((s, i) => rowTable(s, start + i + 1, i)).join('');
-                    cardBody.innerHTML  = slice.map((s, i) => rowCard(s, i)).join('');
+                    tableBody.innerHTML = list.map((s, i) => rowTable(s, start + i + 1, i)).join('');
+                    cardBody.innerHTML  = list.map((s, i) => rowCard(s, i)).join('');
                 }
 
                 // Baris hasil perubahan diberi FLASH, lalu atributnya dibuang
@@ -1110,21 +1129,24 @@
                     });
                 }
 
-                const from = total === 0 ? 0 : start + 1;
-                const to   = Math.min(state.page * perPage, total);
-                info.textContent = `Menampilkan ${from}-${to} dari ${total} ${label}`;
+                const from = paging.from ?? 0;
+                const to   = paging.to ?? 0;
+                info.textContent = `Menampilkan ${from}-${to} dari ${paging.total} ${label}`;
 
-                pagesEl.innerHTML = pageList(state.page, last).map((n) => n === '...'
+                pagesEl.innerHTML = pageList(paging.current_page, last).map((n) => n === '...'
                     ? '<span class="px-1 text-slate-400">...</span>'
-                    : `<button type="button" data-page="${n}" class="min-w-8 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-200 sm:min-w-0 sm:py-1 ${n === state.page ? ACTIVE : IDLE}">${n}</button>`
+                    : `<button type="button" data-page="${n}" class="min-w-8 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-200 sm:min-w-0 sm:py-1 ${n === paging.current_page ? ACTIVE : IDLE}">${n}</button>`
                 ).join('');
 
-                prevBtn.disabled = state.page === 1;
-                nextBtn.disabled = state.page === last;
+                prevBtn.disabled = paging.current_page <= 1;
+                nextBtn.disabled = paging.current_page >= last;
             }
 
-            // Angka statistik ikut berubah setiap data disimpan / dihapus
+            // Angka statistik berasal dari server dan bersifat global; jangan
+            // ditimpa hitungan halaman aktif setelah CRUD lokal.
             function updateStats() {
+                return;
+
                 const set = (key, val) => {
                     const el = root.querySelector(`[data-stat="${key}"]`);
                     if (!el) return;
@@ -1156,13 +1178,13 @@
                     teks: `${j.nama} (${jumlahSiswa(j.jumlah)})`,
                 })), 'Semua Jurusan');
 
-                state.status = statusEl.value;
-                state.jurusan = jurusanEl.value;
-
-                // Tingkat lama dipertahankan selama jurusan baru juga punya tingkat itu; kalau tidak, dikosongkan.
+                // Kontrol mengikuti filter yang sudah diterapkan server.
+                statusEl.value = state.status;
+                jurusanEl.value = state.jurusan;
                 refreshTingkat();
-                state.tingkat = tingkatEl.value;
-                state.rombel = rombelEl.value;
+                tingkatEl.value = state.tingkat;
+                refreshRombel();
+                rombelEl.value = state.rombel;
                 syncSummary();
             }
 
@@ -1204,34 +1226,28 @@
 
             filterPanel.querySelector('[data-filter-done]').addEventListener('click', (e) => {
                 e.stopPropagation();
-                // Terapkan pilihan baru ke data
-                Object.assign(state, {
-                    status: statusEl.value,
-                    jurusan: jurusanEl.value,
-                    tingkat: tingkatEl.value,
-                    rombel: rombelEl.value,
-                    page: 1,
-                });
-                syncBadge();
-                render();
-                setPanel(false);
+                const params = paramsTanpaHalaman();
+                const dipilih = rombelEl.value
+                    ? rombelDipilih(jurusanEl.value, tingkatEl.value, rombelEl.value)
+                    : null;
+
+                aturParam(params, 'q', searchEl.value.trim());
+                aturParam(params, 'status', statusEl.value);
+                aturParam(params, 'jurusan', jurusanEl.value);
+                aturParam(params, 'tingkat', tingkatEl.value);
+                aturParam(params, 'rombel', rombelEl.value);
+                aturParam(params, 'rombel_match', dipilih?.match || '');
+                navigasi(params);
             });
 
             filterPanel.querySelector('[data-filter-reset]').addEventListener('click', (e) => {
                 e.stopPropagation();
-                // Reset langsung: semua filter & pencarian dikosongkan tanpa perlu menekan "Terapkan".
-                searchEl.value = '';
-                statusEl.value = jurusanEl.value = tingkatEl.value = rombelEl.value = '';
-                Object.assign(state, { q: '', status: '', jurusan: '', tingkat: '', rombel: '', page: 1 });
-                refreshFilters();
-                syncSearchClear();
-                syncBadge();
-                render();
+                navigasi(new URLSearchParams());
             });
 
             document.addEventListener('click', (e) => {
                 if (filterPanel.dataset.open !== 'true') return;
-                if (filterPanel.contains(e.target) || filterBtn.contains(e.target)) return;
+                if (filterPanel.contains(e.target) || filterBtn.contains(e.target) || e.target.closest?.('[data-ks-panel]')) return;
                 setPanel(false);
             });
 
@@ -1246,27 +1262,23 @@
             const syncSearchClear = () => clearBtn.classList.toggle('hidden', searchEl.value.length === 0);
 
             searchEl.addEventListener('input', () => {
-                state.q = searchEl.value;
-                state.page = 1;
+                // Hanya mengubah draf; pencarian dijalankan saat Enter.
                 syncSearchClear();
-                syncBadge();
-                render(false);
             });
 
             searchEl.addEventListener('keydown', (e) => {
                 if (e.key !== 'Enter') return;
                 e.preventDefault();
-                render();
+                const params = paramsTanpaHalaman();
+                aturParam(params, 'q', searchEl.value.trim());
+                navigasi(params);
             });
 
             clearBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                searchEl.value = '';
-                state.q = '';
-                state.page = 1;
-                syncSearchClear();
-                syncBadge();
-                render();
+                const params = paramsTanpaHalaman();
+                params.delete('q');
+                navigasi(params);
                 searchEl.focus();
             });
 
@@ -1284,11 +1296,19 @@
                 syncSummary();
             });
 
-            prevBtn.addEventListener('click', () => { state.page--; render(); });
-            nextBtn.addEventListener('click', () => { state.page++; render(); });
+            const bukaHalaman = (halaman) => {
+                if (halaman < 1 || halaman > Math.max(1, paging.last_page)) return;
+                state.page = halaman;
+                const params = paramsTanpaHalaman();
+                params.set('page', String(halaman));
+                navigasi(params);
+            };
+
+            prevBtn.addEventListener('click', () => bukaHalaman(paging.current_page - 1));
+            nextBtn.addEventListener('click', () => bukaHalaman(paging.current_page + 1));
             pagesEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-page]');
-                if (btn) { state.page = Number(btn.dataset.page); render(); }
+                if (btn) bukaHalaman(Number(btn.dataset.page));
             });
 
             // ===== Modal tambah/ubah =====
@@ -1522,15 +1542,35 @@
                 if (moveFocus) confirmBtns[index].focus();
             };
 
+            const isDangerConfirm = (title, text) => /hapus|keluar|reset|hapus permanen|batalkan/i.test(`${title} ${text}`);
+            const applyConfirmVariant = (danger) => {
+                confirm.dataset.variant = danger ? 'danger' : 'safe';
+                const iconWrap = confirm.querySelector('[data-confirm-icon-wrap], .mx-auto.mb-4');
+                if (iconWrap) {
+                    iconWrap.classList.toggle('bg-red-50', danger);
+                    iconWrap.classList.toggle('text-red-600', danger);
+                    iconWrap.classList.toggle('bg-blue-50', !danger);
+                    iconWrap.classList.toggle('text-primary-60', !danger);
+                    iconWrap.classList.toggle('text-blue-600', !danger);
+                }
+                confirmYes.classList.toggle('bg-red-600', danger);
+                confirmYes.classList.toggle('hover:bg-red-700', danger);
+                confirmYes.classList.toggle('focus-visible:outline-red-700', danger);
+                confirmYes.classList.toggle('bg-primary-60', !danger);
+                confirmYes.classList.toggle('hover:bg-primary-70', !danger);
+                confirmYes.classList.toggle('focus-visible:outline-primary-70', !danger);
+            };
             const openConfirm = ({ title, text }) => {
                 confirmTitle.textContent = title;
                 confirmText.textContent  = text;
                 confirmReturnFocus = document.activeElement;
+                const danger = isDangerConfirm(title, text);
+                applyConfirmVariant(danger);
 
                 confirm.removeAttribute('inert');
                 confirm.setAttribute('aria-hidden', 'false');
                 requestAnimationFrame(() => { confirm.dataset.open = 'true'; });
-                setTimeout(() => setConfirmNavIndex(1), 30);
+                setTimeout(() => setConfirmNavIndex(danger ? 0 : 1), 30);
             };
 
             const closeConfirm = () => {
@@ -1887,13 +1927,46 @@
                 }
             });
 
-            // ===== Jalankan =====
-            const urlQ = new URLSearchParams(window.location.search).get('q') || new URLSearchParams(window.location.search).get('search');
-            if (urlQ) {
-                state.q = urlQ;
-                searchEl.value = urlQ;
+            const terapkanPayload = (muatan) => {
+                data = muatan.data;
+                filters = muatan.filters;
+                paging = muatan.paging;
+                rows = (data.siswa || []).slice();
+
+                Object.assign(state, {
+                    q: filters.q ?? '',
+                    status: filters.status ?? '',
+                    jurusan: filters.jurusan ?? '',
+                    tingkat: filters.tingkat ?? '',
+                    rombel: filters.rombel ?? '',
+                    rombel_match: filters.rombel_match ?? '',
+                    page: paging.current_page,
+                });
+
+                searchEl.value = state.q;
                 syncSearchClear();
+                refreshFilters();
+                syncBadge();
+                render();
+            };
+
+            const daftarkanPagination = () => {
+                window.saskansaPagination?.daftarkanHalamanAsync(
+                    root,
+                    { data: 'data', filters: 'filters', paging: 'paging' },
+                    terapkanPayload
+                );
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', daftarkanPagination, { once: true });
+            } else {
+                daftarkanPagination();
             }
+
+            // ===== Jalankan =====
+            searchEl.value = state.q;
+            syncSearchClear();
             refreshFilters();
             render();
             syncBadge();

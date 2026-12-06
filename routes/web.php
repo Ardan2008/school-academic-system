@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\LaporanAkademikController;
 use App\Http\Controllers\Admin\LogAktivitasController;
 use App\Http\Controllers\Admin\MataPelajaranController;
 use App\Http\Controllers\Admin\PengajuanResetPasswordController;
+use App\Http\Controllers\Admin\PengelolaanJadwalController;
 use App\Http\Controllers\Admin\SiswaController;
 use App\Http\Controllers\Auth\ForgotPasswordController;
 use App\Http\Controllers\Auth\LoginController;
@@ -39,11 +40,14 @@ Route::get('/', [HomeController::class, 'index'])->name('beranda');
 // Permintaan bantuan dari tombol "Hubungi Tim IT Sekolah" (section FAQ).
 // Terbuka untuk pengunjung yang belum login, jadi tidak memakai middleware 'guest'.
 Route::post('/hubungi-tim-it', [ItHelpController::class, 'store'])
-    ->middleware('throttle:5,1')
+    ->middleware(['throttle:5,1', \App\Http\Middleware\VerifyRecaptcha::class])
     ->name('landing.hubungi-tim-it');
 
 Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
-Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:10,1')->name('login.store');
+Route::post('/login', [LoginController::class, 'login'])->middleware(['throttle:10,1', \App\Http\Middleware\VerifyRecaptcha::class])->name('login.store');
+
+Route::get('/admin/login', [LoginController::class, 'showAdminLoginForm'])->name('admin.login');
+Route::post('/admin/login', [LoginController::class, 'login'])->middleware(['throttle:10,1', \App\Http\Middleware\VerifyRecaptcha::class])->name('admin.login.store');
 
 // Pengajuan atur ulang password (hanya Guru & Siswa).
 // Sengaja tanpa middleware 'guest': halaman login tetap bisa dibuka saat sudah
@@ -51,7 +55,7 @@ Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:1
 // dikirim. Bila dibiarkan 'guest', request akan dialihkan ke dashboard dan
 // frontend menerima HTML sehingga muncul pesan gagal yang menyesatkan.
 Route::post('/lupa-password', [ForgotPasswordController::class, 'store'])
-    ->middleware(['throttle:5,1'])
+    ->middleware(['throttle:5,1', \App\Http\Middleware\VerifyRecaptcha::class])
     ->name('auth.buat-password');
 
 // Halaman atur ulang password lewat tautan bertoken.
@@ -159,11 +163,18 @@ Route::middleware(['guard', 'auth', 'no-cache'])->group(function () {
         Route::get('/dashboard/admin/jam-belajar', [JamBelajarController::class, 'index'])->name('dashboard.admin.jam-belajar.index');
 
         Route::get('/dashboard/admin/jadwal-mengajar', [AdminJadwalController::class, 'index'])->name('dashboard.admin.jadwal-mengajar.index');
-        Route::get('/dashboard/admin/jadwal-mengajar/export', [AdminJadwalController::class, 'export'])->name('dashboard.admin.jadwal-mengajar.export');
-        Route::post('/dashboard/admin/jadwal-mengajar', [AdminJadwalController::class, 'store'])->name('dashboard.admin.jadwal-mengajar.store');
-        Route::post('/dashboard/admin/jadwal-mengajar/intent', [AdminJadwalController::class, 'intent'])->name('dashboard.admin.jadwal-mengajar.intent');
-        Route::put('/dashboard/admin/jadwal-mengajar/{jadwal}', [AdminJadwalController::class, 'update'])->name('dashboard.admin.jadwal-mengajar.update');
-        Route::delete('/dashboard/admin/jadwal-mengajar/{jadwal}', [AdminJadwalController::class, 'destroy'])->name('dashboard.admin.jadwal-mengajar.destroy');
+        Route::get('/dashboard/admin/jadwal-mengajar/export', [PengelolaanJadwalController::class, 'export'])->name('dashboard.admin.jadwal-mengajar.export');
+        Route::post('/dashboard/admin/jadwal-mengajar', [PengelolaanJadwalController::class, 'store'])->name('dashboard.admin.jadwal-mengajar.store');
+        Route::post('/dashboard/admin/jadwal-mengajar/intent', [PengelolaanJadwalController::class, 'intent'])->name('dashboard.admin.jadwal-mengajar.intent');
+        Route::put('/dashboard/admin/jadwal-mengajar/{jadwal}', [PengelolaanJadwalController::class, 'update'])->name('dashboard.admin.jadwal-mengajar.update');
+        Route::delete('/dashboard/admin/jadwal-mengajar/{jadwal}', [PengelolaanJadwalController::class, 'destroy'])->name('dashboard.admin.jadwal-mengajar.destroy');
+
+        Route::get('/dashboard/admin/pengelolaan-jadwal', [PengelolaanJadwalController::class, 'index'])->name('dashboard.admin.pengelolaan-jadwal.index');
+        Route::get('/dashboard/admin/pengelolaan-jadwal/export', [PengelolaanJadwalController::class, 'export'])->name('dashboard.admin.pengelolaan-jadwal.export');
+        Route::post('/dashboard/admin/pengelolaan-jadwal', [PengelolaanJadwalController::class, 'store'])->name('dashboard.admin.pengelolaan-jadwal.store');
+        Route::post('/dashboard/admin/pengelolaan-jadwal/intent', [PengelolaanJadwalController::class, 'intent'])->name('dashboard.admin.pengelolaan-jadwal.intent');
+        Route::put('/dashboard/admin/pengelolaan-jadwal/{jadwal}', [PengelolaanJadwalController::class, 'update'])->name('dashboard.admin.pengelolaan-jadwal.update');
+        Route::delete('/dashboard/admin/pengelolaan-jadwal/{jadwal}', [PengelolaanJadwalController::class, 'destroy'])->name('dashboard.admin.pengelolaan-jadwal.destroy');
 
         Route::get('/dashboard/admin/data-jurusan', [JurusanController::class, 'index'])->name('dashboard.admin.data-jurusan.index');
         Route::get('/dashboard/admin/data-jurusan/export', [JurusanController::class, 'export'])->name('dashboard.admin.data-jurusan.export');
@@ -177,6 +188,12 @@ Route::middleware(['guard', 'auth', 'no-cache'])->group(function () {
         Route::put('/dashboard/admin/data-mata-pelajaran/{mapel}', [MataPelajaranController::class, 'update'])->name('dashboard.admin.data-mata-pelajaran.update');
         Route::delete('/dashboard/admin/data-mata-pelajaran/{mapel}', [MataPelajaranController::class, 'destroy'])->name('dashboard.admin.data-mata-pelajaran.destroy');
 
+        Route::get('/dashboard/admin/data-ruangan', [App\Http\Controllers\Admin\DataRuanganController::class, 'index'])->name('dashboard.admin.data-ruangan.index');
+        Route::post('/dashboard/admin/data-ruangan', [App\Http\Controllers\Admin\DataRuanganController::class, 'store'])->name('dashboard.admin.data-ruangan.store');
+        Route::get('/dashboard/admin/data-ruangan/{ruangan}', [App\Http\Controllers\Admin\DataRuanganController::class, 'show'])->name('dashboard.admin.data-ruangan.show');
+        Route::put('/dashboard/admin/data-ruangan/{ruangan}', [App\Http\Controllers\Admin\DataRuanganController::class, 'update'])->name('dashboard.admin.data-ruangan.update');
+        Route::delete('/dashboard/admin/data-ruangan/{ruangan}', [App\Http\Controllers\Admin\DataRuanganController::class, 'destroy'])->name('dashboard.admin.data-ruangan.destroy');
+
         Route::get('/dashboard/admin/manajemen-akun', [AkunController::class, 'index'])->name('dashboard.admin.manajemen-akun.index');
         Route::put('/dashboard/admin/manajemen-akun/{user}', [AkunController::class, 'update'])->name('dashboard.admin.manajemen-akun.update');
         Route::post('/dashboard/admin/manajemen-akun/{user}/reset-password', [AkunController::class, 'resetPassword'])->name('dashboard.admin.manajemen-akun.reset-password');
@@ -184,6 +201,7 @@ Route::middleware(['guard', 'auth', 'no-cache'])->group(function () {
         Route::get('/dashboard/admin/manajemen-akun/template', [AkunController::class, 'templates'])->name('dashboard.admin.manajemen-akun.templates');
         Route::get('/dashboard/admin/manajemen-akun/slips', [AkunController::class, 'slips'])->name('dashboard.admin.manajemen-akun.slips');
         Route::get('/dashboard/admin/manajemen-akun/slips/export', [AkunController::class, 'exportSlips'])->name('dashboard.admin.manajemen-akun.slips.export');
+        Route::post('/dashboard/admin/manajemen-akun/import/inspect', [AkunController::class, 'inspectImport'])->name('dashboard.admin.manajemen-akun.import.inspect');
         Route::post('/dashboard/admin/manajemen-akun/import', [AkunController::class, 'import'])->name('dashboard.admin.manajemen-akun.import');
 
         Route::get('/dashboard/admin/pengajuan-reset-password', [PengajuanResetPasswordController::class, 'index'])->name('dashboard.admin.pengajuan-reset-password.index');
@@ -245,6 +263,12 @@ Route::middleware(['guard', 'auth', 'no-cache'])->group(function () {
             ->name('dashboard.guru.tugas-materi.tugas.unduh');
         Route::get('/dashboard/guru/tugas-materi/tugas/{tugas}/pengumpulan', [TugasMateriController::class, 'pengumpulan'])
             ->name('dashboard.guru.tugas-materi.pengumpulan');
+        Route::get('/dashboard/guru/tugas-materi/pengumpulan/{pengumpulan}/detail', [TugasMateriController::class, 'detailPengumpulan'])
+            ->name('dashboard.guru.tugas-materi.pengumpulan.detail');
+        Route::get('/dashboard/guru/tugas-materi/pengumpulan/{pengumpulan}/lampiran/{lampiran}/preview', [TugasMateriController::class, 'previewLampiranPengumpulan'])
+            ->name('dashboard.guru.tugas-materi.pengumpulan.lampiran.preview');
+        Route::get('/dashboard/guru/tugas-materi/pengumpulan/{pengumpulan}/lampiran/{lampiran}/unduh', [TugasMateriController::class, 'unduhLampiranPengumpulan'])
+            ->name('dashboard.guru.tugas-materi.pengumpulan.lampiran.unduh');
         Route::put('/dashboard/guru/tugas-materi/pengumpulan/{pengumpulan}', [TugasMateriController::class, 'updatePengumpulan'])
             ->name('dashboard.guru.tugas-materi.pengumpulan.update');
         Route::post('/dashboard/guru/tugas-materi/materi', [TugasMateriController::class, 'storeMateri'])
@@ -301,6 +325,10 @@ Route::middleware(['guard', 'auth', 'no-cache'])->group(function () {
             ->name('dashboard.siswa.tugas-materi.tugas.unduh');
         Route::post('/dashboard/siswa/tugas-materi/tugas/{tugas}/pengumpulan', [AkademikController::class, 'kumpulkanTugas'])
             ->name('dashboard.siswa.tugas-materi.pengumpulan.store');
+        Route::get('/dashboard/siswa/tugas-materi/tugas/{tugas}/pengumpulan/{lampiran}/preview', [AkademikController::class, 'previewLampiranPengumpulan'])
+            ->name('dashboard.siswa.tugas-materi.pengumpulan.lampiran.preview');
+        Route::get('/dashboard/siswa/tugas-materi/tugas/{tugas}/pengumpulan/{lampiran}/unduh', [AkademikController::class, 'unduhLampiranPengumpulan'])
+            ->name('dashboard.siswa.tugas-materi.pengumpulan.lampiran.unduh');
         Route::get('/dashboard/siswa/tugas-materi/materi/{materi}', [AkademikController::class, 'detailMateri'])
             ->name('dashboard.siswa.tugas-materi.materi.show');
         Route::get('/dashboard/siswa/tugas-materi/materi/{materi}/preview', [AkademikController::class, 'previewMateri'])

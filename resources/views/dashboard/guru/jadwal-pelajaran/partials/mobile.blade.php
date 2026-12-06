@@ -1,5 +1,6 @@
 @php
     $bisaKelola = $bisaKelola ?? true;
+    $admin = ($mode ?? 'guru') === 'admin';
     $hariTerpilihMobile = in_array($hariAwal, $hariAktif, true) ? $hariAwal : ($hariIni && in_array($hariIni, $hariAktif, true) ? $hariIni : ($hariAktif[0] ?? 'Senin'));
     $itemsMobile = collect($perHariTampil[$hariTerpilihMobile] ?? [])->sortBy('mulai')->values();
     $itemsAgendaMobile = collect($perHariTampil[$hariIni] ?? [])->sortBy('mulai')->values();
@@ -70,7 +71,7 @@
         : ($selesaiMobile ? 'Sesi telah berakhir' : 'Menunggu dimulai');
 
     $ruteTugasMobile = ($mode ?? 'guru') === 'admin'
-        ? route('dashboard.admin.jadwal-mengajar.index')
+        ? route('dashboard.admin.pengelolaan-jadwal.index')
         : route('dashboard.guru.tugas-materi.index', array_filter([
             'mapel_id' => $fokusMobile['mapel_id'] ?? null,
             'rombel' => $fokusMobile !== null ? $fokusMobile['kelas'].'|'.$fokusMobile['jurusan'] : null,
@@ -120,7 +121,11 @@
     @endif
 
     @if (($mode ?? 'guru') === 'admin')
-        @include('dashboard.admin.jadwal-mengajar.partials.ringkasan-hari-ini', ['kompak' => true])
+        @include('dashboard.admin.jadwal-mengajar.partials.ringkasan-hari-ini', [
+            'kompak' => true,
+            'sudutPandang' => $sudutPandang ?? 'guru',
+            'tampilkanDistribusi' => $tampilkanDistribusi ?? true,
+        ])
     @else
     <section class="jg-live-card mt-4 p-4" data-live-card>
         <span class="inline-flex items-center gap-2 rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold" data-live-status>
@@ -185,7 +190,7 @@
     </section>
     @endif
 
-    <section class="jg-card mt-4 p-4">
+    <section class="jg-card mt-4 {{ $admin ? 'jg-agenda-padat p-3.5' : 'p-4' }}">
         <div class="flex min-w-0 items-start justify-between gap-2">
             <div class="min-w-0">
                 <h3 class="text-sm font-bold jg-title">Agenda hari ini</h3>
@@ -197,11 +202,11 @@
         </div>
 
         @if ($itemsAgendaMobile->isEmpty())
-            <p class="mt-4 rounded-xl border border-dashed border-[var(--jg-line)] px-3 py-6 text-center text-xs jg-muted">
+            <p class="{{ $admin ? 'mt-3 py-5' : 'mt-4 py-6' }} rounded-xl border border-dashed border-[var(--jg-line)] px-3 text-center text-xs jg-muted">
                 Belum ada agenda untuk hari ini.
             </p>
         @else
-            <div class="jg-agenda-list mt-3" data-agenda-list data-many="{{ $itemsAgendaMobile->count() >= 7 ? '1' : '0' }}">
+            <div class="jg-agenda-list {{ $admin ? 'mt-2.5' : 'mt-3' }}" data-agenda-list data-many="{{ $itemsAgendaMobile->count() >= 7 ? '1' : '0' }}">
                 @foreach ($itemsAgendaMobile as $itemAgendaMobile)
                     @php
                         $liveMobile = $nowLabel >= $itemAgendaMobile['mulai'] && $nowLabel <= $itemAgendaMobile['selesai'];

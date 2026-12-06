@@ -251,4 +251,42 @@ class AdminDashboardNotifikasiTest extends TestCase
         $this->assertFalse(collect($dataBaru['notifications'])->firstWhere('message', $pemohon2->name.' · Siswa · NIS 2400556678')['is_read']);
         $this->assertTrue(collect($dataBaru['notifications'])->firstWhere('message', $pemohon1->name.' · Siswa · NIS 2400556677')['is_read']);
     }
+
+    public function test_endpoint_panel_dashboard_mengembalikan_lima_notifikasi_per_halaman(): void
+    {
+        $admin = $this->admin();
+
+        foreach (range(1, 6) as $i) {
+            Notification::create([
+                'user_id' => $admin->id,
+                'role' => 'admin',
+                'type' => 'sistem',
+                'title' => 'Notifikasi Uji '.$i,
+                'message' => 'Isi notifikasi '.$i,
+                'icon' => 'bell',
+                'url' => route('dashboard.admin.index'),
+                'read_at' => null,
+            ]);
+        }
+
+        $url = route('dashboard.notifications.index', 'admin').'?dashboard=1&page=2';
+
+        $data = $this->actingAs($admin)
+            ->getJson($url)
+            ->assertOk()
+            ->json();
+
+        $this->assertSame(2, $data['page']);
+        $this->assertSame(2, $data['last_page']);
+        $this->assertSame(6, $data['total']);
+        $this->assertCount(1, $data['notifications']);
+        $this->assertSame(1, substr_count(json_encode($data['notifications']), 'Notifikasi Uji '));
+
+        $tanpaFlag = $this->actingAs($admin)
+            ->getJson(route('dashboard.notifications.index', 'admin'))
+            ->assertOk()
+            ->json();
+
+        $this->assertCount(6, $tanpaFlag['notifications']);
+    }
 }

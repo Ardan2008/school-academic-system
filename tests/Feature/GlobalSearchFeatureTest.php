@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\JadwalPelajaran;
 use App\Models\MataPelajaran;
 use App\Models\User;
+use App\Support\Periode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -104,6 +105,7 @@ class GlobalSearchFeatureTest extends TestCase
             'mata_pelajaran_id' => $mapel->id,
             'guru_id' => $guru->id,
             'ruang' => 'Lab 1',
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
         ]);
 
         $response = $this->actingAs($siswa)
@@ -118,6 +120,68 @@ class GlobalSearchFeatureTest extends TestCase
             ->getJson(route('dashboard.search.suggest', ['q' => 'data guru']))
             ->assertOk();
         $this->assertEmpty($responseAdminCheck->json('results'));
+    }
+
+    public function test_siswa_suggest_hanya_mencari_jadwal_dipublikasikan_pada_periode_berjalan(): void
+    {
+        $siswa = User::factory()->siswa('10-1')->create([
+            'jurusan' => 'RPL',
+            'must_change_password' => false,
+        ]);
+        $guru = User::factory()->guru()->create(['name' => 'Pak Joko', 'must_change_password' => false]);
+        $mapelPublikasi = MataPelajaran::factory()->nama('Fisika')->create();
+        $mapelDraft = MataPelajaran::factory()->nama('Kimia')->create();
+        $mapelLama = MataPelajaran::factory()->nama('Sejarah')->create();
+        $periode = Periode::periodeSekarang();
+
+        JadwalPelajaran::create([
+            'kelas' => '10-1',
+            'jurusan' => 'RPL',
+            'hari' => 'Senin',
+            'jam_mulai' => '07:30',
+            'jam_selesai' => '09:00',
+            'mata_pelajaran_id' => $mapelPublikasi->id,
+            'guru_id' => $guru->id,
+            'ruang' => 'Lab 1',
+            'tahun_ajaran' => $periode['tahun_ajaran'],
+            'semester' => $periode['semester'],
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
+        ]);
+        JadwalPelajaran::create([
+            'kelas' => '10-1',
+            'jurusan' => 'RPL',
+            'hari' => 'Selasa',
+            'jam_mulai' => '07:30',
+            'jam_selesai' => '09:00',
+            'mata_pelajaran_id' => $mapelDraft->id,
+            'guru_id' => $guru->id,
+            'ruang' => 'Lab 2',
+            'tahun_ajaran' => $periode['tahun_ajaran'],
+            'semester' => $periode['semester'],
+            'status' => JadwalPelajaran::STATUS_DRAFT,
+        ]);
+        JadwalPelajaran::create([
+            'kelas' => '10-1',
+            'jurusan' => 'RPL',
+            'hari' => 'Rabu',
+            'jam_mulai' => '07:30',
+            'jam_selesai' => '09:00',
+            'mata_pelajaran_id' => $mapelLama->id,
+            'guru_id' => $guru->id,
+            'ruang' => 'Lab 3',
+            'tahun_ajaran' => '2020/2021',
+            'semester' => Periode::SEMESTER_GANJIL,
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
+        ]);
+
+        $labels = array_column($this->actingAs($siswa)
+            ->getJson(route('dashboard.search.suggest', ['q' => 'lab']))
+            ->assertOk()
+            ->json('results'), 'label');
+
+        $this->assertTrue(collect($labels)->contains(fn ($label) => str_contains($label, 'Fisika')));
+        $this->assertFalse(collect($labels)->contains(fn ($label) => str_contains($label, 'Kimia')));
+        $this->assertFalse(collect($labels)->contains(fn ($label) => str_contains($label, 'Sejarah')));
     }
 
     public function test_siswa_suggest_empty_query_menampilkan_menu_riwayat_aktivitas(): void

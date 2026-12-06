@@ -1,16 +1,28 @@
 const Registry = new WeakMap();
 const ButtonState = new WeakMap();
 
+const nativeDisabled = (el) => (
+    Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'disabled')
+    || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'disabled')
+    || Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'disabled')
+);
+
+const terapkanDisabled = (el, nilai) => {
+    const descriptor = nativeDisabled(el);
+    if (descriptor?.set) descriptor.set.call(el, Boolean(nilai));
+    else el.toggleAttribute('disabled', Boolean(nilai));
+};
+
 const normalisasi = (nilai) => {
     if (nilai === undefined || nilai === null) return '';
     if (nilai instanceof FileList) {
         return Array.from(nilai)
-            .map((file) => `${file.name}:${file.size}:${file.lastModified}`)
+            .map((file) => `${file.name}:${file.size}:${file.lastModified}:${file.type}`)
             .sort()
             .join('|');
     }
     if (typeof File !== 'undefined' && nilai instanceof File) {
-        return `${nilai.name}:${nilai.size}:${nilai.lastModified}`;
+        return `${nilai.name}:${nilai.size}:${nilai.lastModified}:${nilai.type}`;
     }
     if (nilai instanceof Date) return nilai.toISOString();
     if (Array.isArray(nilai)) {
@@ -22,7 +34,7 @@ const normalisasi = (nilai) => {
     if (typeof nilai === 'object') {
         return Object.keys(nilai)
             .sort()
-            .map((kunci) => `${kunci}=${normalisasi(nilai[kunci])}`)
+            .map((kunciItem) => `${kunciItem}=${normalisasi(nilai[kunciItem])}`)
             .join('|');
     }
     if (typeof nilai === 'boolean') return nilai ? '1' : '';
@@ -58,7 +70,12 @@ const kumpulkanNilai = (form, sources) => {
         if (el.disabled || el.hasAttribute('data-change-ignore')) return;
         const nama = el.name || el.id;
         if (!nama) return;
-        hasil[nama] = nilaiKontrol(el);
+        const nilai = nilaiKontrol(el);
+        if (el.type === 'checkbox' || el.type === 'radio' || (el.tagName === 'SELECT' && el.multiple)) {
+            hasil[nama] = Array.isArray(hasil[nama]) ? [...hasil[nama], ...(Array.isArray(nilai) ? nilai : [nilai])] : nilai;
+            return;
+        }
+        hasil[nama] = nilai;
     });
 
     if (sources) {
@@ -102,7 +119,7 @@ const pasangKontrolTombol = (tombol, state, sinkron) => {
         return;
     }
 
-    const kontrol = { sibuk: Boolean(tombol.disabled), sinkron };
+    const kontrol = { sibuk: false, sinkron };
     ButtonState.set(tombol, kontrol);
 
     Object.defineProperty(tombol, 'disabled', {
@@ -116,6 +133,7 @@ const pasangKontrolTombol = (tombol, state, sinkron) => {
             kontrol.sinkron();
         },
     });
+    terapkanDisabled(tombol, kontrol.sibuk || !state.bersih || !state.valid || !state.aktif);
 };
 
 const buatPengontrol = (form, options) => {
@@ -142,14 +160,20 @@ const buatPengontrol = (form, options) => {
 
     const hitungValid = () => state.valid && !adaError() && (state.selaluAktif || form.checkValidity());
 
+    const hitungNonaktif = () => state.selaluAktif ? false : (!state.bersih || !hitungValid() || !state.aktif);
+
     const sinkron = () => {
         const bersih = state.awal !== null ? !sama(state.awal, nilaiSekarang()) : false;
         const berubah = state.bersih !== bersih;
         state.bersih = bersih;
+        const nonaktif = hitungNonaktif();
         state.tombol.forEach((tombol) => {
             const kontrol = ButtonState.get(tombol);
             if (!kontrol) return;
-            tombol.classList.toggle('opacity-60', Object.getOwnPropertyDescriptor(tombol, 'disabled').get.call(tombol));
+            const nilaiDisabled = kontrol.sibuk || nonaktif;
+            terapkanDisabled(tombol, nilaiDisabled);
+            tombol.setAttribute('aria-disabled', nilaiDisabled ? 'true' : 'false');
+            tombol.classList.toggle('opacity-60', nilaiDisabled);
         });
         if (berubah) state.onPerubahan?.(bersih);
     };
@@ -166,8 +190,18 @@ const buatPengontrol = (form, options) => {
     state.tombol = tombolForm(form, state.selectorSimpan);
     state.tombol.forEach((tombol) => pasangKontrolTombol(tombol, state, sinkron));
 
+    const cegahSubmitTanpaPerubahan = (event) => {
+        if (state.selaluAktif || !state.awal) return;
+        const kontrol = event.submitter ? ButtonState.get(event.submitter) : null;
+        const sibuk = kontrol?.sibuk || state.tombol.some((tombol) => ButtonState.get(tombol)?.sibuk);
+        if (sibuk || !sama(state.awal, nilaiSekarang())) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    };
+
     form.addEventListener('input', jadwalkanSinkron);
     form.addEventListener('change', jadwalkanSinkron);
+    form.addEventListener('submit', cegahSubmitTanpaPerubahan, true);
 
     state.observer = new MutationObserver(jadwalkanSinkron);
     state.observer.observe(form, {
@@ -211,7 +245,8 @@ const buatPengontrol = (form, options) => {
         },
         busy(nilai) {
             state.tombol.forEach((tombol) => {
-                ButtonState.get(tombol).sibuk = Boolean(nilai);
+                const kontrol = ButtonState.get(tombol);
+                if (kontrol) kontrol.sibuk = Boolean(nilai);
             });
             sinkron();
             return this;
@@ -227,6 +262,7 @@ const buatPengontrol = (form, options) => {
             return this;
         },
         destroy() {
+            form.removeEventListener('submit', cegahSubmitTanpaPerubahan, true);
             state.observer?.disconnect();
             state.errorObserver?.disconnect();
             Registry.delete(form);

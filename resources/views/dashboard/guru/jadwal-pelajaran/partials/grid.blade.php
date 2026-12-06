@@ -1,9 +1,22 @@
 @php
     $bisaKelola = $bisaKelola ?? true;
+    $sudutPandang = $sudutPandang ?? 'guru';
+    $kelasUtama = $sudutPandang === 'kelas';
+    $rentangOperasional = $rentangOperasional ?? [];
     $transaction = \App\Models\SesiJamBelajar::JENIS_PELAJARAN;
-    $cocokSesi = function (array $item, $sesi, string $mulaiSesi, string $selesaiSesi): bool {
+    $cocokSesi = function (array $item, $sesi, string $mulaiSesi, string $selesaiSesi, string $namaHari = '') use ($rentangOperasional): bool {
         if (($item['di_luar_sesi'] ?? false)) {
             return false;
+        }
+
+        if ($namaHari !== '' && isset($rentangOperasional[$namaHari])) {
+            $rentang = $rentangOperasional[$namaHari];
+
+            if (is_array($rentang)
+                && ((string) $item['mulai'] < (string) ($rentang['mulai'] ?? '')
+                    || (string) $item['selesai'] > (string) ($rentang['selesai'] ?? '9999'))) {
+                return false;
+            }
         }
 
         if ($item['sesi_id'] !== null && (int) $item['sesi_id'] === (int) $sesi->id) {
@@ -13,6 +26,16 @@
         return $item['sesi_id'] === null
             && $item['mulai'] >= $mulaiSesi
             && $item['selesai'] <= $selesaiSesi;
+    };
+    $diLuarOperasional = function (string $namaHari, string $mulai, string $selesai) use ($rentangOperasional): bool {
+        if (! isset($rentangOperasional[$namaHari]) || ! is_array($rentangOperasional[$namaHari])) {
+            return false;
+        }
+
+        $rentang = $rentangOperasional[$namaHari];
+
+        return $mulai < (string) ($rentang['mulai'] ?? '')
+            || $selesai > (string) ($rentang['selesai'] ?? '9999');
     };
     $itemsLuar = collect($hariAktif)
         ->mapWithKeys(fn (string $nama) => [
@@ -33,6 +56,12 @@
         trim((string) ($itemCari['jurusan_singkat'] ?? '').' '.(string) ($itemCari['kelas'] ?? '')),
         trim((string) ($itemCari['kelas'] ?? '').' '.(string) ($itemCari['jurusan'] ?? '')),
     ]));
+    $opsiKelasFilter = collect($kelas)->map(fn (array $opsi): array => [
+        'value' => $opsi['kelas'].'|'.$opsi['jurusan'],
+        'label' => $opsi['kelas'].($opsi['jurusan'] !== '' ? ' · '.$opsi['jurusan'] : ''),
+        'tingkat' => explode('-', (string) $opsi['kelas'])[0],
+        'detail' => $opsi['jurusan'],
+    ])->values()->all();
 @endphp
 
 <section data-view-panel="minggu">
@@ -53,16 +82,16 @@
                     <button type="button" class="jg-btn jg-btn-outline min-h-9! px-3! text-xs!" data-week-today>Hari ini</button>
                 </div>
 
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    <label class="sr-only" for="filter-kelas-select">Filter kelas</label>
-                    <select id="filter-kelas-select" class="jg-select jg-compact-select jg-filter-select" data-filter-kelas>
-                        <option value="">Semua kelas</option>
-                        @foreach ($kelas as $opsiKelas)
-                            <option value="{{ $opsiKelas['jurusan'].'|'.$opsiKelas['kelas'] }}">
-                                {{ $opsiKelas['kelas'] }}{{ $opsiKelas['jurusan'] !== '' ? ' · '.$opsiKelas['jurusan'] : '' }}
-                            </option>
-                        @endforeach
-                    </select>
+                <div class="flex min-w-0 flex-wrap items-center gap-2 {{ ($mode ?? 'guru') === 'guru' ? 'jg-guru-week-filter-controls' : '' }}">
+                    <label class="sr-only" for="filter-kelas-select-trigger">Kelas</label>
+                    <x-ui.kelas-selector id="filter-kelas-select"
+                                         name="filter_kelas"
+                                         title=""
+                                         placeholder="Semua kelas"
+                                         wrapper-class="w-44 sm:w-52"
+                                         select-class="jg-select jg-compact-select jg-filter-select"
+                                         :options="$opsiKelasFilter"
+                                         :select-attributes="['data-filter-kelas' => '1']" />
 
                     <label class="sr-only" for="filter-status-select">Filter status</label>
                     <select id="filter-status-select" class="jg-select jg-compact-select jg-filter-select" data-filter-status>
@@ -77,13 +106,22 @@
                         <input type="checkbox" data-toggle-empty-session>
                         Tampilkan sesi kosong
                     </label>
+
+                    @if (($mode ?? 'guru') === 'guru')
+                        <button type="button"
+                                class="jg-btn jg-btn-outline jg-btn-reset-filter min-h-9! gap-1.5 px-2.5! text-xs!"
+                                data-reset-grid-filters>
+                            <x-lucide-rotate-ccw class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>Reset Filter</span>
+                        </button>
+                    @endif
                 </div>
             </div>
         </div>
 
         <div class="jg-grid-scroll">
             <div class="jg-grid" style="--jg-hari: {{ count($hariAktif) }};" role="table" aria-label="Jadwal mingguan">
-                <div class="jg-grid-head jg-eyebrow" role="columnheader">Sesi</div>
+                <div class="jg-grid-head jg-eyebrow" role="columnheader">{{ $kelasUtama ? 'Sesi / Waktu' : 'Sesi' }}</div>
                 @foreach ($hariAktif as $namaHari)
                     @php
                         $jumlahHari = count($perHariTampil[$namaHari] ?? []);
@@ -121,7 +159,7 @@
                         @php
                             $nomorSesi = $sesi->nomor_pelajaran ?: $sesi->urutan;
                             $adaIsiSesi = collect($hariAktif)->contains(function (string $namaHari) use ($perHariTampil, $cocokSesi, $sesi, $mulaiSesi, $selesaiSesi): bool {
-                                return collect($perHariTampil[$namaHari] ?? [])->contains(fn (array $item) => $cocokSesi($item, $sesi, $mulaiSesi, $selesaiSesi));
+                                return collect($perHariTampil[$namaHari] ?? [])->contains(fn (array $item) => $cocokSesi($item, $sesi, $mulaiSesi, $selesaiSesi, $namaHari));
                             });
                             $memuatSekarang = $nowLabel >= $mulaiSesi && $nowLabel <= $selesaiSesi;
                             $tampilkanSesiAwal = $adaIsiSesi || $memuatSekarang;
@@ -137,7 +175,7 @@
                         @foreach ($hariAktif as $namaHari)
                             @php
                                 $cellItems = collect($perHariTampil[$namaHari] ?? [])
-                                    ->filter(fn (array $item) => $cocokSesi($item, $sesi, $mulaiSesi, $selesaiSesi))
+                                    ->filter(fn (array $item) => $cocokSesi($item, $sesi, $mulaiSesi, $selesaiSesi, $namaHari))
                                     ->values();
                                 $konflikCell = $cellItems->filter(fn (array $item): bool => ($item['bentrok'] ?? false))->values();
                                 $grupBentrok = collect($bentrokGroups)->first(function (array $grup) use ($namaHari, $konflikCell): bool {
@@ -153,9 +191,10 @@
                                  data-sesi-baris="{{ $sesi->id }}"
                                  data-cell-jenis="sesi"
                                  data-cell-hari="{{ $namaHari }}"
-                                 data-cell-mulai="{{ $mulaiSesi }}"
-                                 data-cell-selesai="{{ $selesaiSesi }}"
-                                 @if (! $tampilkanSesiAwal) hidden @endif>
+                                  data-cell-mulai="{{ $mulaiSesi }}"
+                                  data-cell-selesai="{{ $selesaiSesi }}"
+                                  data-cell-luar-operasional="{{ $diLuarOperasional($namaHari, $mulaiSesi, $selesaiSesi) ? '1' : '0' }}"
+                                  @if (! $tampilkanSesiAwal) hidden @endif>
                                 @if ($konflikCell->isNotEmpty())
                                     @php
                                         $teksCariKonflik = ($mode ?? 'guru') === 'admin'
@@ -269,14 +308,16 @@
 
         <div class="jg-legend jg-muted">
             <span class="font-semibold jg-title">Legenda</span>
-            <span class="jg-legend-item">
-                <span class="jg-legend-mark rounded-full" style="background:#E8F1FF; border:1px solid #1B4F9E;"></span>
-                RPL = Rekayasa Perangkat Lunak
-            </span>
-            <span class="jg-legend-item">
-                <span class="jg-legend-mark rounded-full" style="background:#DCF4EE; border:1px solid #0B6554;"></span>
-                TKJ = Teknik Komputer Jaringan
-            </span>
+            @if (($mode ?? 'guru') !== 'guru')
+                <span class="jg-legend-item">
+                    <span class="jg-legend-mark rounded-full" style="background:#E8F1FF; border:1px solid #1B4F9E;"></span>
+                    RPL = Rekayasa Perangkat Lunak
+                </span>
+                <span class="jg-legend-item">
+                    <span class="jg-legend-mark rounded-full" style="background:#DCF4EE; border:1px solid #0B6554;"></span>
+                    TKJ = Teknik Komputer Jaringan
+                </span>
+            @endif
             <span class="jg-legend-item">
                 <span class="jg-legend-mark inline-flex items-center justify-center text-[#B78100]">
                     <x-lucide-triangle-alert class="h-3 w-3" aria-hidden="true" />

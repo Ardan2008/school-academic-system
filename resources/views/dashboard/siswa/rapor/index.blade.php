@@ -9,22 +9,26 @@
     <div id="rapor-page" data-dashboard>
 
         {{-- Judul halaman + identitas rombel siswa --}}
-        <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0 print:hidden">
-                <h2 class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Rapor</h2>
-                <p class="mt-1 text-sm text-slate-500">Hasil belajar Anda pada periode yang dipilih.</p>
+        <div class="mb-6">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="min-w-0 print:hidden">
+                    <h2 class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Rapor</h2>
+                    <p class="mt-1 text-sm text-slate-500">Hasil belajar Anda pada periode yang dipilih.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 print:hidden">
+                    @if (filled($siswa->kelas))
+                        <span class="inline-flex w-fit max-w-full items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3.5 py-2 text-xs font-medium text-primary-70">
+                            <x-lucide-school class="h-4 w-4 shrink-0" />
+                            <span class="truncate" title="Kelas {{ $siswa->kelas }}@if (filled($siswa->jurusan)) - {{ $siswa->jurusan }}@endif">
+                                Kelas {{ $siswa->kelas }}@if (filled($siswa->jurusan)) - {{ $siswa->jurusan }}@endif
+                            </span>
+                        </span>
+                    @endif
+                </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 print:hidden">
-                @if (filled($siswa->kelas))
-                    <span class="inline-flex w-fit max-w-full items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3.5 py-2 text-xs font-medium text-primary-70">
-                        <x-lucide-school class="h-4 w-4 shrink-0" />
-                        <span class="truncate" title="Kelas {{ $siswa->kelas }}@if (filled($siswa->jurusan)) - {{ $siswa->jurusan }}@endif">
-                            Kelas {{ $siswa->kelas }}@if (filled($siswa->jurusan)) - {{ $siswa->jurusan }}@endif
-                        </span>
-                    </span>
-                @endif
-
+            <x-ui.page-header-divider class="flex flex-wrap items-center gap-2 print:hidden">
                 @if ($nilai->isNotEmpty())
                     <button type="button" onclick="window.print()"
                             class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
@@ -45,7 +49,7 @@
                         <span data-ekspor-label>Export PDF</span>
                     </button>
                 @endif
-            </div>
+            </x-ui.page-header-divider>
         </div>
 
         {{-- Kop cetak: tersembunyi di layar, tampil saat dicetak. --}}

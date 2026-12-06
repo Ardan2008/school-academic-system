@@ -1,6 +1,8 @@
 import SwalBase from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import './jadwal-guru.js';
+import './kelas-selector.js';
+import { buatSkeleton, tampilkanDataBaru, WAKTU_SKELETON_MIN } from './pagination.js';
 import buatChangeDetection from './change-detection.js';
 
 /**
@@ -12,6 +14,16 @@ const swalTheme = {
     color: '#0f172a',
     confirmButtonColor: '#2563eb',
     cancelButtonColor: '#64748b',
+};
+
+const SWAL_DESTRUCTIVE_RE = /\b(hapus|keluar|logout|reset|batalkan pengajuan|tolak|delete|remove|nonaktif|cabut)\b/i;
+const swalDestruktif = (opsi = {}) => {
+    if (opsi.saskansaVariant === 'danger' || opsi.saskansaDanger === true) return true;
+    if (opsi.saskansaVariant === 'safe') return false;
+    const teks = [opsi.title, opsi.text, opsi.confirmButtonText, opsi.html]
+        .filter((v) => typeof v === 'string')
+        .join(' ');
+    return SWAL_DESTRUCTIVE_RE.test(teks);
 };
 
 const SwalBaseThemed = SwalBase.mixin(swalTheme);
@@ -148,6 +160,25 @@ const swalToastResult = (opsi = {}) => Promise.resolve({
     ...opsi._saskansaResult,
 });
 
+const teksPolos = (nilai) => String(nilai ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const pesanToastSwal = (opsi = {}) => {
+    const teks = [opsi.text, opsi.message, opsi.description]
+        .find((nilai) => typeof nilai === 'string' && nilai.trim() !== '');
+
+    if (teks) return teksPolos(teks);
+    return typeof opsi.html === 'string' ? teksPolos(opsi.html) : '';
+};
+
 const fireSwalTerpusat = (...args) => {
     const opsi = (args.length === 1 && args[0] && typeof args[0] === 'object')
         ? { ...args[0] }
@@ -156,12 +187,13 @@ const fireSwalTerpusat = (...args) => {
     const icon = opsi.icon;
     const konfirmasi = adalahKonfirmasiSwal(opsi);
     const paksaModal = opsi.toast === false || opsi.saskansaModal === true || opsi.critical === true;
+    const destruktif = swalDestruktif(opsi);
 
-    if (!konfirmasi && icon === 'success' && opsi.toast !== false) {
+    if (!konfirmasi && icon === 'success' && !paksaModal) {
         tampilkanToast({
             type: 'success',
             title: opsi.title || 'Berhasil',
-            message: opsi.text || opsi.html || '',
+            message: pesanToastSwal(opsi),
             duration: opsi.timer && Number(opsi.timer) > 0 ? Number(opsi.timer) : undefined,
         });
         return swalToastResult();
@@ -171,7 +203,7 @@ const fireSwalTerpusat = (...args) => {
         tampilkanToast({
             type: icon === 'question' ? 'information' : icon,
             title: opsi.title,
-            message: opsi.text || opsi.html || '',
+            message: pesanToastSwal(opsi),
             duration: opsi.timer && Number(opsi.timer) > 0 ? Number(opsi.timer) : undefined,
         });
         return swalToastResult();
@@ -181,16 +213,38 @@ const fireSwalTerpusat = (...args) => {
         tampilkanToast({
             type: 'error',
             title: opsi.title || 'Terjadi Kesalahan',
-            message: opsi.text || opsi.html || '',
+            message: pesanToastSwal(opsi),
             duration: opsi.timer && Number(opsi.timer) > 0 ? Number(opsi.timer) : 5000,
         });
         return swalToastResult();
     }
 
-    return swalFireAsli(opsi);
+    const warnaKonfirmasi = destruktif ? '#dc2626' : '#2563eb';
+    const warnaBatal = '#64748b';
+    const opsiFinal = {
+        ...opsi,
+        confirmButtonColor: warnaKonfirmasi,
+        cancelButtonColor: warnaBatal,
+        reverseButtons: opsi.reverseButtons ?? false,
+        focusCancel: opsi.focusCancel ?? destruktif,
+        buttonsStyling: true,
+    };
+    if (konfirmasi) {
+        opsiFinal.customClass = {
+            popup: 'saskansa-swal-popup',
+            confirmButton: destruktif ? 'saskansa-swal-confirm-danger' : 'saskansa-swal-confirm-safe',
+            cancelButton: 'saskansa-swal-cancel',
+            actions: 'saskansa-swal-actions',
+            ...(opsi.customClass || {}),
+        };
+    }
+
+    return swalFireAsli(opsiFinal);
 };
 
-const Swal = Object.assign(fireSwalTerpusat, SwalBaseThemed, {
+Object.setPrototypeOf(fireSwalTerpusat, SwalBaseThemed);
+
+const Swal = Object.assign(fireSwalTerpusat, {
     fire: fireSwalTerpusat,
     mixin: (...args) => SwalBaseThemed.mixin(...args),
 });
@@ -238,17 +292,25 @@ const selesaiLoading = (loading) => {
     window.setTimeout(kunci, 400);
 };
 
-const konfirmasiHapus = ({ title, text }) => {
-    if (!window.Swal) return Promise.resolve(false);
+const konfirmasiAksi = ({ title, text, confirmButtonText = 'Ya, Lanjutkan', cancelButtonText = 'Batal', danger = null, icon = 'warning' }) => {
+    if (!window.Swal) return Promise.resolve(window.confirm(`${title}\n\n${text || ''}`));
+    const destruktif = danger === null
+        ? SWAL_DESTRUCTIVE_RE.test([title, text, confirmButtonText].filter(Boolean).join(' '))
+        : Boolean(danger);
     return window.Swal.fire({
-        icon: 'warning',
+        icon,
         title,
         text,
         showCancelButton: true,
-        confirmButtonText: 'Ya, Hapus',
-        cancelButtonText: 'Batal',
+        confirmButtonText,
+        cancelButtonText,
+        saskansaVariant: destruktif ? 'danger' : 'safe',
+        focusCancel: destruktif,
     }).then((hasil) => hasil.isConfirmed);
 };
+
+const konfirmasiHapus = ({ title, text, confirmButtonText = 'Ya, Hapus', cancelButtonText = 'Batal' }) =>
+    konfirmasiAksi({ title, text, confirmButtonText, cancelButtonText, danger: true, icon: 'warning' });
 
 const notifikasiSukses = (teks, judul = 'Berhasil') => {
     toastApi.success(teks, judul);
@@ -369,7 +431,8 @@ window.saskansaNotify = toastApi;
 window.saskansaUi = {
     toast: toastApi,
     loading: { show: mulaiLoading, hide: selesaiLoading },
-    confirm: konfirmasiHapus,
+    confirm: konfirmasiAksi,
+    confirmDelete: konfirmasiHapus,
     error: notifikasiGalat,
 };
 window.saskansaChange = buatChangeDetection();
@@ -437,6 +500,85 @@ const amatiPaginasi = (pag) => {
 };
 
 document.querySelectorAll('[data-pagination]').forEach(amatiPaginasi);
+
+/**
+ * Tampilkan Skeleton Loading Animation saat berpindah halaman pada paginasi
+ * sisi klien ([data-pagination]) di luar region server/async.
+ */
+const badanPaginasiMini = (wadah) => {
+    if (!wadah) return [];
+    const primer = Array.from(wadah.querySelectorAll('[data-table-body], [data-card-body], [data-body]'));
+    const sumber = primer.length > 0
+        ? primer.filter((el) => !primer.some((lain) => lain !== el && lain.contains(el)))
+        : Array.from(wadah.querySelectorAll('[data-hbody]'));
+
+    return sumber.filter((el) => el.offsetParent !== null);
+};
+
+document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    const btn = event.target.closest('[data-pagination] [data-prev], [data-pagination] [data-next], [data-pagination] [data-page]');
+    if (!(btn instanceof HTMLButtonElement) || btn.disabled) return;
+    if (btn.closest('[data-pagination-region], [data-pagination-async]')) return;
+
+    if (btn.dataset.saskansaSkeletonPass === '1') {
+        delete btn.dataset.saskansaSkeletonPass;
+        return;
+    }
+
+    if (btn.matches('[data-page]') && btn.classList.contains('bg-primary-60')) return;
+
+    const pag = btn.closest('[data-pagination]');
+    if (!pag) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    if (pag.dataset.saskansaBusy === '1') return;
+
+    const wadah = btn.closest('[data-paginator], .panel-card, .rounded-2xl') || btn.closest('[data-table-footer]')?.parentElement;
+    const badan = badanPaginasiMini(wadah);
+
+    if (badan.length === 0) {
+        btn.dataset.saskansaSkeletonPass = '1';
+        btn.click();
+        return;
+    }
+
+    pag.dataset.saskansaBusy = '1';
+    pag.setAttribute('aria-busy', 'true');
+
+    const pasang = badan.map((el) => {
+        const skeleton = buatSkeleton(el);
+        const display = el.style.display;
+        el.style.display = 'none';
+        el.setAttribute('aria-busy', 'true');
+        el.insertAdjacentElement('beforebegin', skeleton);
+        return { el, skeleton, display };
+    });
+
+    window.setTimeout(() => {
+        pasang.forEach(({ skeleton }) => skeleton.classList.add('saskansa-pagination-skeleton-keluar'));
+        window.setTimeout(() => {
+            pasang.forEach(({ el, skeleton, display }) => {
+                skeleton.remove();
+                el.style.display = display;
+                el.removeAttribute('aria-busy');
+            });
+
+            delete pag.dataset.saskansaBusy;
+            pag.removeAttribute('aria-busy');
+
+            if (btn.isConnected) {
+                btn.dataset.saskansaSkeletonPass = '1';
+                btn.click();
+            }
+
+            pasang.forEach(({ el }) => tampilkanDataBaru(el));
+        }, 140);
+    }, WAKTU_SKELETON_MIN);
+}, true);
 
 /**
  * Teks panjang yang dipotong (`line-clamp-N`) diberi tombol "Lihat

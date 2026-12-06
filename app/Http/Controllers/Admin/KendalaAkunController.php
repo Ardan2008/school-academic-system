@@ -10,6 +10,7 @@ use App\Models\ItHelpReply;
 use App\Models\ItHelpRequest;
 use App\Services\ActivityLogger;
 use App\Support\LoginIdentifier;
+use App\Support\ServerPagination;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -27,6 +28,8 @@ use Throwable;
  */
 class KendalaAkunController extends Controller
 {
+    use ServerPagination;
+
     /** Pesan email ke pengaju saat pengajuan ditandai Selesai. */
     public const PESAN_SELESAI = 'Kendala yang Anda laporkan sudah diperbaiki dan sudah bisa difungsikan kembali dengan normal. Silakan coba kembali, dan terima kasih atas kesabaran Anda.';
 
@@ -77,7 +80,7 @@ class KendalaAkunController extends Controller
             });
         }
 
-        $requests = $query->paginate(15)->withQueryString();
+        $requests = $this->paginateServer($query, $request, 10);
 
         // Hitung jumlah setiap status dalam satu query agregat.
         $counts = array_fill_keys($statuses, 0);

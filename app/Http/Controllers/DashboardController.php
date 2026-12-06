@@ -10,11 +10,14 @@ use App\Services\InfoSiswa;
 use App\Services\NotifikasiAkademikService;
 use App\Services\StatistikNilai;
 use App\Support\Periode;
+use App\Support\ServerPagination;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
+    use ServerPagination;
+
     public function __construct(
         private readonly StatistikNilai $statistik,
         private readonly InfoSiswa $infoSiswa,
@@ -87,8 +90,10 @@ class DashboardController extends Controller
             ->limit(10)
             ->get()
             ->map(fn (ActivityLog $log) => [
-                'judul' => $log->label(),
-                'detail' => $log->description,
+                'judul' => $log->judulAktivitas(),
+                'detail' => $log->deskripsiAktivitas(),
+                'tipe_label' => $log->label(),
+                'ikon' => $log->ikonAktivitas(),
                 'pengguna' => $log->user_name ?? 'Pengguna terhapus',
                 'role' => $log->role,
                 'role_label' => $log->roleLabel(),
@@ -169,23 +174,22 @@ class DashboardController extends Controller
         $tugasBelum = $this->infoSiswa->tugasBelumDikumpulkan($siswa);
         $aktivitas = $this->infoSiswa->aktivitasTerbaru($siswa);
 
-        // Panel "Notifikasi Terbaru" membaca tabel notifications dengan
-        // batasan yang sama dengan lonceng header (user_id + role user),
-        // jadi tidak ada sumber tampilan lain yang bisa berbeda isi.
-        $notifikasi = Notification::query()
-            ->where('user_id', $siswa->id)
-            ->where(function ($q) use ($siswa) {
-                $q->where('role', $siswa->role)->orWhereNull('role');
-            })
-            ->orderByDesc('created_at')
-            ->limit(5)
-            ->get()
-            ->map(fn ($n) => [
-                'judul' => $n->title,
-                'detail' => $n->message,
-                'waktu' => $n->created_at,
-                'icon' => $n->icon ?? 'bell',
-            ]);
+        $notifikasiPaginasi = $this->paginateServer(
+            Notification::query()
+                ->where('user_id', $siswa->id)
+                ->where(function ($q) use ($siswa) {
+                    $q->where('role', $siswa->role)->orWhereNull('role');
+                })
+                ->orderByDesc('created_at'),
+            request(),
+            5,
+            'notifikasi_page'
+        )->through(fn ($n) => [
+            'judul' => $n->title,
+            'detail' => $n->message,
+            'waktu' => $n->created_at,
+            'icon' => $n->icon ?? 'bell',
+        ]);
 
         return view('dashboard.siswa.index', [
             'periode' => $periode,
@@ -196,7 +200,8 @@ class DashboardController extends Controller
             'tugasPaginasi' => $this->statistik->bagiHalaman($tugasBelum, 5, 'tugas_page'),
             'aktivitasTerbaru' => $aktivitas,
             'aktivitasPaginasi' => $this->statistik->bagiHalaman($aktivitas, 5, 'aktivitas_page'),
-            'notifikasi' => $notifikasi,
+            'notifikasi' => $notifikasiPaginasi->getCollection(),
+            'notifikasiPaginasi' => $notifikasiPaginasi,
         ]);
     }
 

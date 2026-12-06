@@ -28,7 +28,7 @@ class PasswordResetTest extends TestCase
             'must_change_password' => false,
         ]);
 
-        $this->post(route('login.store'), [
+        $this->post(route('admin.login.store'), [
             'role' => 'admin',
             'email' => 'admin@example.com',
             'password' => 'Admin123',
@@ -305,6 +305,11 @@ class PasswordResetTest extends TestCase
             return $mail->hasTo($guru->email)
                 && str_contains($mail->resetUrl, '/reset-password/');
         });
+
+        $this->get(route('dashboard.admin.pengajuan-reset-password.index'))
+            ->assertOk()
+            ->assertSee('saskansaTungguToast: true', false)
+            ->assertSee('title: \'Pengajuan Disetujui\'', false);
     }
 
     public function test_admin_cannot_approve_when_account_has_no_email(): void
@@ -539,7 +544,10 @@ class PasswordResetTest extends TestCase
 
         $this->get(route('password.reset', ['token' => $plain]))
             ->assertOk()
-            ->assertSee('Buat Password Baru');
+            ->assertSee('Buat Password Baru')
+            ->assertSee('saskansaTungguToast: true', false)
+            ->assertSee('title: \'Password Diganti\'', false)
+            ->assertSee('window.location.href = data.data.redirect;', false);
     }
 
     public function test_reset_password_updates_password_and_marks_token_used(): void
@@ -627,7 +635,10 @@ class PasswordResetTest extends TestCase
     {
         $this->get(route('password.reset', ['token' => 'token-tidak-ada']))
             ->assertOk()
-            ->assertSee('Tautan Tidak Berlaku');
+            ->assertSee('Tautan Tidak Berlaku')
+            ->assertSee('Tautan atur ulang password ini tidak valid, kedaluwarsa, atau sudah digunakan.', false)
+            ->assertSee('window.saskansaToast?.error(', false)
+            ->assertSee(route('login'), false);
     }
 
     public function test_reset_password_enforces_password_policy(): void

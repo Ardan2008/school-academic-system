@@ -15,6 +15,7 @@ use App\Support\Credentials;
 use App\Support\Kelas;
 use App\Support\PasswordPolicy;
 use App\Support\PerbandinganData;
+use App\Support\ServerPagination;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -33,22 +35,35 @@ use Illuminate\View\View;
  */
 class GuruController extends Controller
 {
+    use ServerPagination;
+
     /** Status yang boleh dipilih admin pada halaman Data Guru. */
     protected const STATUSES = ['Aktif', 'Nonaktif', 'Cuti'];
 
     public function __construct(private readonly PenugasanMengajarService $penugasan) {}
 
-    public function index(): View
+    public function index(Request $request): View
     {
-        $guru = $this->query()->get()->map(fn (User $user) => $this->row($user));
+        $filters = $this->validatedFilter($request);
 
-        $count = fn (string $status) => $guru->where('status', $status)->count();
+        $paginator = $this->paginateServer($this->queryFilteredBuilder($filters), $request, 10);
+        $records = $paginator->getCollection()->load([
+            'penugasanMengajar.mataPelajaran',
+            'penugasanMengajar.kelas',
+        ]);
+        $mapelMaster = MataPelajaran::query()->get(['id', 'nama']);
+        $guru = $records->map(fn (User $user) => $this->row($user, $mapelMaster));
+
+        // Statistik dan pilihan filter bersifat global, dihitung dari query
+        // ringan terpisah, bukan dari sepuluh baris halaman aktif.
+        $global = $this->query();
+        $count = fn (string $status) => (clone $global)->where('status', $status)->count();
 
         $stats = [
             [
                 'key' => 'total',
                 'label' => 'Total Guru',
-                'value' => $guru->count(),
+                'value' => (clone $global)->count(),
                 'icon' => 'lucide-users',
             ],
             [
@@ -82,6 +97,8 @@ class GuruController extends Controller
         $guruData = [
             'guru' => $guru->values(),
             'mapel' => $this->mapelList(),
+            // Dipakai dropdown filter; diambil dari seluruh data guru.
+            'filter_mapel' => $this->filterMapelOptions(),
             'mapel_options' => $this->penugasanMapelOptions(),
             'penugasan_kelas' => $this->penugasanKelasOptions(),
             'statuses' => self::STATUSES,
@@ -91,6 +108,8 @@ class GuruController extends Controller
 
         return view('dashboard.admin.data-guru.index', [
             'guru' => $guru,
+            'paginator' => $paginator,
+            'filters' => $filters,
             'mapelList' => $this->mapelList(),
             'stats' => $stats,
             'statTone' => $statTone,
@@ -103,7 +122,7 @@ class GuruController extends Controller
         $data = $this->validated($request);
         $password = Credentials::ensureUniquePassword($data['password']);
 
-        $user = DB::transaction(function () use ($data, $password) {
+        $user = DB::transaction(function () use ($data, $password): User {
             $user = User::create([
                 'name' => $data['nama'],
                 'email' => $data['email'],
@@ -115,10 +134,18 @@ class GuruController extends Controller
                 'status' => $data['status'],
                 'initial_password' => Crypt::encryptString($password),
                 'must_change_password' => true,
-                'penugasan_diatur' => $data['penugasan_ada'],
+                'penugasan_diatur' => false,
             ]);
 
-            $this->syncPenugasan($user, $data['mata_pelajaran_id'], $data['kelas_ids']);
+            if ($data['assignments_provided']) {
+                $desired = $this->normalizeAssignmentGroups($data['assignments']);
+                $this->syncAssignments($user, [], $desired, false);
+                if ($desired === [] && $data['mapel'] !== '') {
+                    // Keep a profile recommendation when the admin chose a
+                    // subject but has not yet paired it with a rombel.
+                    $user->forceFill(['mata_pelajaran' => $data['mapel']])->save();
+                }
+            }
 
             return $user;
         });
@@ -150,8 +177,6 @@ class GuruController extends Controller
         $passwordBerubah = $data['password'] !== null && $data['password'] !== ''
             && ! Hash::check($data['password'], (string) $user->password);
 
-        $penugasanSekarang = $this->penugasanSekarang($user);
-
         $identik = PerbandinganData::identik(
             $user,
             [
@@ -161,9 +186,6 @@ class GuruController extends Controller
                 'status' => $data['status'],
                 'mapel' => $data['mapel'],
                 'mata_pelajaran_tersimpan' => $data['mapel'],
-                'mata_pelajaran_id' => $data['mata_pelajaran_id'],
-                'kelas_ids' => $data['kelas_ids'],
-                'penugasan_ada' => $data['penugasan_ada'],
             ],
             [
                 'nama' => 'name',
@@ -176,14 +198,17 @@ class GuruController extends Controller
 
                     return trim((string) $model->mata_pelajaran);
                 },
-                'mata_pelajaran_id' => fn () => $penugasanSekarang['mata_pelajaran_id'],
-                'kelas_ids' => fn () => $penugasanSekarang['kelas_ids'],
-                'penugasan_ada' => 'penugasan_diatur',
             ],
             ['password']
         );
 
-        if ($identik && ! $passwordBerubah) {
+        $assignmentsUnchanged = ! $data['assignments_provided'];
+        if ($data['assignments_provided']) {
+            $currentPairs = $this->assignmentPairs($user);
+            $assignmentsUnchanged = $currentPairs === $this->normalizeAssignmentGroups($data['base_assignments'])
+                && $currentPairs === $this->normalizeAssignmentGroups($data['assignments']);
+        }
+        if ($identik && $assignmentsUnchanged && ! $passwordBerubah) {
             return response()->json([
                 'status' => 'success',
                 'message' => "Data guru {$data['nama']} berhasil diperbarui.",
@@ -194,14 +219,45 @@ class GuruController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($data, $user, &$password, $passwordBerubah): void {
+        DB::transaction(function () use ($data, $user, &$password, $passwordBerubah, $request): void {
+            $lockedGuru = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($data['assignments_provided']) {
+                $base = $this->normalizeAssignmentGroups($data['base_assignments']);
+                $desired = $this->normalizeAssignmentGroups($data['assignments']);
+                $this->syncAssignments($lockedGuru, $base, $desired, (bool) $data['confirm_deletions']);
+            } elseif ($request->exists('mapel_ids') && $this->penugasan->sudahDiatur($lockedGuru)) {
+                $selectedMapelIds = array_values(array_unique(array_map('intval', $data['mapel_ids'])));
+                $currentMapelIds = PenugasanMengajar::query()
+                    ->where('guru_id', $lockedGuru->id)
+                    ->distinct()
+                    ->pluck('mata_pelajaran_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all();
+                $normalizedSelected = $selectedMapelIds;
+                sort($normalizedSelected);
+                $base = $this->assignmentPairs($lockedGuru);
+                if ($base !== [] && count($selectedMapelIds) === 1 && $normalizedSelected !== $currentMapelIds) {
+                    $newMapelId = $selectedMapelIds[0];
+                    $desired = collect($base)
+                        ->map(function (string $pair) use ($newMapelId): string {
+                            [, $kelasId] = explode('|', $pair);
+                            return $newMapelId.'|'.(int) $kelasId;
+                        })
+                        ->unique()
+                        ->sort()
+                        ->values()
+                        ->all();
+                    $this->syncAssignments($lockedGuru, $base, $desired, true);
+                }
+            }
             $values = [
                 'name' => $data['nama'],
                 'email' => $data['email'],
                 'nip' => $data['nis'],
                 'status' => $data['status'],
                 'mata_pelajaran' => $data['mapel'],
-                'penugasan_diatur' => $data['penugasan_ada'],
             ];
 
             if ($passwordBerubah) {
@@ -211,8 +267,7 @@ class GuruController extends Controller
                 $values['must_change_password'] = true;
             }
 
-            $user->update($values);
-            $this->syncPenugasan($user, $data['mata_pelajaran_id'], $data['kelas_ids']);
+            $lockedGuru->update($values);
         });
 
         $user->refresh();
@@ -272,70 +327,38 @@ class GuruController extends Controller
     {
         $this->ensureGuru($user);
 
-        $validated = $request->validate([
-            'mata_pelajaran_id' => ['nullable', 'integer', 'exists:mata_pelajaran,id'],
-            'kelas_ids' => ['nullable', 'array'],
-            'kelas_ids.*' => ['integer', 'exists:kelas,id'],
-            'penugasan' => ['nullable', 'array'], // backward compat
-            'penugasan.*.mata_pelajaran_id' => ['nullable', 'integer', 'exists:mata_pelajaran,id'],
-            'penugasan.*.kelas_ids' => ['nullable', 'array'],
-            'penugasan.*.kelas_ids.*' => ['integer', 'exists:kelas,id'],
-        ], [
-            'mata_pelajaran_id.exists' => 'Mata pelajaran tidak ditemukan.',
-            'kelas_ids.*.exists' => 'Kelas tidak ditemukan.',
-        ]);
-
-        $mapelId = isset($validated['mata_pelajaran_id']) ? (int) $validated['mata_pelajaran_id'] : null;
-        $kelasIds = collect($validated['kelas_ids'] ?? [])
-            ->map(fn ($id) => (int) $id)->filter(fn (int $id) => $id > 0)->unique()->values()->all();
-
-        if (! $mapelId && empty($kelasIds) && ! empty($validated['penugasan'])) {
-            $first = collect($validated['penugasan'])->first(fn ($item) => is_array($item) && ! empty($item['mata_pelajaran_id']));
-            if (is_array($first)) {
-                $mapelId = (int) $first['mata_pelajaran_id'];
-                $kelasIds = collect($first['kelas_ids'] ?? [])->map(fn ($id) => (int) $id)->filter(fn (int $id) => $id > 0)->unique()->values()->all();
-            }
-        }
-
-        if ($mapelId && empty($kelasIds)) {
-            throw ValidationException::withMessages(['kelas_ids' => 'Minimal satu kelas wajib dipilih.']);
-        }
-        if (! $mapelId && ! empty($kelasIds)) {
-            throw ValidationException::withMessages(['mata_pelajaran_id' => 'Mata pelajaran wajib dipilih.']);
-        }
-
-        $mapelNama = $mapelId ? trim((string) MataPelajaran::query()->whereKey($mapelId)->value('nama')) : '';
-        $penugasanSekarang = $this->penugasanSekarang($user);
-
-        if (PerbandinganData::identik(
-            $user,
-            [
-                'mata_pelajaran_id' => $mapelId,
-                'kelas_ids' => $kelasIds,
-                'penugasan_diatur' => (bool) $mapelId,
-                'mata_pelajaran' => $mapelId ? $mapelNama : null,
-            ],
-            [
-                'mata_pelajaran_id' => fn () => $penugasanSekarang['mata_pelajaran_id'],
-                'kelas_ids' => fn () => $penugasanSekarang['kelas_ids'],
-            ]
-        )) {
-            return response()->json([
-                'status' => 'success',
-                'message' => "Penugasan mengajar {$user->name} berhasil disimpan.",
-                'data' => [
-                    'guru' => $this->row($user),
-                    'penugasan' => $this->penugasan->ringkasan($user)->values(),
-                ],
+        if ($request->exists('penugasan') || $request->exists('mata_pelajaran_id') || $request->exists('kelas_ids')) {
+            throw ValidationException::withMessages([
+                'assignments' => 'Format penugasan lama tidak didukung. Muat ulang editor penugasan sebelum menyimpan.',
             ]);
         }
 
-        DB::transaction(function () use ($user, $mapelId, $kelasIds, $mapelNama): void {
-            $this->syncPenugasan($user, $mapelId, $kelasIds);
-            $user->forceFill([
-                'penugasan_diatur' => (bool) $mapelId,
-                'mata_pelajaran' => $mapelId ? $mapelNama : null,
-            ])->save();
+        $validated = $request->validate([
+            'base_assignments' => ['present', 'array'],
+            'base_assignments.*.mata_pelajaran_id' => ['required', 'integer', 'exists:mata_pelajaran,id'],
+            'base_assignments.*.kelas_ids' => ['required', 'array', 'min:1'],
+            'base_assignments.*.kelas_ids.*' => ['required', 'integer', 'exists:kelas,id'],
+            'assignments' => ['present', 'array'],
+            'assignments.*.mata_pelajaran_id' => ['required', 'integer', 'exists:mata_pelajaran,id'],
+            'assignments.*.kelas_ids' => ['required', 'array', 'min:1'],
+            'assignments.*.kelas_ids.*' => ['required', 'integer', 'exists:kelas,id'],
+            'confirm_deletions' => ['sometimes', 'boolean'],
+        ], [
+            'base_assignments.required' => 'Snapshot penugasan awal tidak tersedia. Muat ulang editor.',
+            'assignments.required' => 'Susunan penugasan tidak tersedia.',
+            'assignments.*.mata_pelajaran_id.exists' => 'Mata pelajaran tidak ditemukan.',
+            'assignments.*.kelas_ids.*.exists' => 'Kelas tidak ditemukan.',
+        ]);
+
+        $base = $this->normalizeAssignmentGroups($validated['base_assignments']);
+        $desired = $this->normalizeAssignmentGroups($validated['assignments']);
+        $confirmedDeletions = (bool) ($validated['confirm_deletions'] ?? false);
+
+        DB::transaction(function () use ($user, $base, $desired, $confirmedDeletions): void {
+            // Lock parent row too, including the empty-assignment case where
+            // there are no child rows available to lock.
+            $lockedGuru = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $this->syncAssignments($lockedGuru, $base, $desired, $confirmedDeletions);
         });
 
         $user->refresh();
@@ -356,63 +379,72 @@ class GuruController extends Controller
         ]);
     }
 
-    protected function penugasanSekarang(User $user): array
+    protected function assignmentPairs(User $user): array
     {
-        $baris = PenugasanMengajar::query()
+        return PenugasanMengajar::query()
             ->where('guru_id', $user->id)
-            ->get(['mata_pelajaran_id', 'kelas_id']);
-
-        $mapelIds = $baris
-            ->pluck('mata_pelajaran_id')
-            ->filter(fn ($id) => $id !== null)
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values();
-
-        if ($mapelIds->count() !== 1) {
-            return ['mata_pelajaran_id' => null, 'kelas_ids' => []];
-        }
-
-        return [
-            'mata_pelajaran_id' => (int) $mapelIds->first(),
-            'kelas_ids' => $baris
-                ->pluck('kelas_id')
-                ->map(fn ($id) => (int) $id)
-                ->filter(fn (int $id) => $id > 0)
-                ->unique()
-                ->sort()
-                ->values()
-                ->all(),
-        ];
+            ->get(['mata_pelajaran_id', 'kelas_id'])
+            ->map(fn ($row): string => (int) $row->mata_pelajaran_id.'|'.(int) $row->kelas_id)
+            ->sort()
+            ->values()
+            ->all();
     }
 
-    /**
-     * @param  array<int, int>  $kelasIds
-     */
-    protected function syncPenugasan(User $user, ?int $mataPelajaranId, array $kelasIds): void
+    /** Sync only this teacher's pairs; caller owns a transaction and row lock. */
+    protected function syncAssignments(User $guru, array $base, array $desired, bool $confirmDeletions): void
     {
-        PenugasanMengajar::query()->where('guru_id', $user->id)->delete();
+        $current = $this->assignmentPairs($guru);
+        if ($current !== $base) {
+            abort(409, 'Penugasan berubah sejak editor dibuka. Muat ulang sebelum menyimpan agar perubahan terbaru tidak tertimpa.');
+        }
+        $add = array_values(array_diff($desired, $current));
+        $remove = array_values(array_diff($current, $desired));
+        if ($add !== [] && $guru->status !== User::STATUS_AKTIF) {
+            throw ValidationException::withMessages(['assignments' => 'Penugasan baru hanya dapat diberikan kepada guru dengan status Aktif.']);
+        }
+        if ($remove !== [] && ! $confirmDeletions) {
+            throw ValidationException::withMessages(['confirm_deletions' => 'Konfirmasi penghapusan diperlukan untuk pasangan penugasan yang dipilih.']);
+        }
+        foreach ($remove as $pair) {
+            [$mapelId, $kelasId] = array_map('intval', explode('|', $pair));
+            PenugasanMengajar::query()->where('guru_id', $guru->id)->where('mata_pelajaran_id', $mapelId)->where('kelas_id', $kelasId)->delete();
+        }
+        if ($add !== []) {
+            $timestamp = now();
+            PenugasanMengajar::query()->insert(array_map(function (string $pair) use ($guru, $timestamp): array {
+                [$mapelId, $kelasId] = array_map('intval', explode('|', $pair));
+                return ['guru_id' => $guru->id, 'mata_pelajaran_id' => $mapelId, 'kelas_id' => $kelasId, 'created_at' => $timestamp, 'updated_at' => $timestamp];
+            }, $add));
+        }
+        $mapelIds = collect($desired)->map(fn (string $pair) => (int) explode('|', $pair)[0])->unique()->values();
+        $mapelNames = MataPelajaran::query()->whereIn('id', $mapelIds)->orderBy('nama')->pluck('nama')->all();
+        $guru->forceFill(['penugasan_diatur' => $desired !== [], 'mata_pelajaran' => $mapelNames !== [] ? implode(', ', $mapelNames) : null])->save();
+    }
 
-        if (! $mataPelajaranId) {
-            return;
+    /** @return array<int, string> */
+    protected function normalizeAssignmentGroups(array $groups): array
+    {
+        $pairs = [];
+        $seenSubjects = [];
+        foreach ($groups as $group) {
+            $subjectId = (int) $group['mata_pelajaran_id'];
+            if (isset($seenSubjects[$subjectId])) {
+                throw ValidationException::withMessages(['assignments' => 'Mata pelajaran yang sama tidak boleh muncul lebih dari satu grup.']);
+            }
+            $seenSubjects[$subjectId] = true;
+
+            foreach ($group['kelas_ids'] as $classId) {
+                $pair = $subjectId.'|'.(int) $classId;
+                if (isset($pairs[$pair])) {
+                    throw ValidationException::withMessages(['assignments' => 'Pasangan mata pelajaran dan rombel duplikat.']);
+                }
+                $pairs[$pair] = true;
+            }
         }
 
-        $rows = collect($kelasIds)
-            ->map(fn ($id) => (int) $id)
-            ->filter(fn (int $id) => $id > 0)
-            ->unique()
-            ->values()
-            ->map(fn (int $kelasId) => [
-                'guru_id' => $user->id,
-                'mata_pelajaran_id' => $mataPelajaranId,
-                'kelas_id' => $kelasId,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ])->all();
-
-        if ($rows !== []) {
-            PenugasanMengajar::query()->insert($rows);
-        }
+        $normalized = array_keys($pairs);
+        sort($normalized);
+        return $normalized;
     }
 
     /**
@@ -435,7 +467,9 @@ class GuruController extends Controller
                 $user->nip,
                 $user->name,
                 $user->email,
-                $this->labelMapel($user),
+                ($this->penugasan->sudahDiatur($user)
+                    ? $this->penugasan->mapelDiampu($user)->pluck('nama')->implode(', ')
+                    : trim((string) $user->mata_pelajaran)),
                 $user->status,
                 $user->visiblePassword() ?: 'sudah diubah',
                 $user->must_change_password ? 'Belum ubah password' : 'Sudah ubah password',
@@ -494,11 +528,7 @@ class GuruController extends Controller
 
     protected function labelMapel(User $user): string
     {
-        if ($this->penugasan->sudahDiatur($user)) {
-            return $this->penugasan->mapelDiampu($user)->pluck('nama')->implode(', ');
-        }
-
-        return trim((string) $user->mata_pelajaran);
+        return $this->penugasan->mapelDiampu($user)->pluck('nama')->implode(', ');
     }
 
     /**
@@ -526,9 +556,11 @@ class GuruController extends Controller
      *
      * @return array{id: int, nip: string|null, nama: string, email: string|null, mapel: string|null, mapel_list: array<int, string>, kelas_diampu: array<int, array{id: int, nama: string, jurusan: string}>, kelas_detail: array<int, array{mata_pelajaran_id: int, nama: string, kode: mixed, kelas: array<int, array{id: int, nama: string, jurusan: string}>}>, status: string}
      */
-    protected function row(User $user): array
+    protected function row(User $user, ?Collection $mapelMaster = null): array
     {
         $label = $this->labelMapel($user);
+        $profileMapelList = collect(explode(',', trim((string) $user->mata_pelajaran)))
+            ->map(fn (string $nama) => trim($nama))->filter()->values()->all();
         $mapelList = collect(explode(',', $label))
             ->map(fn (string $nama) => trim($nama))
             ->filter(fn (string $nama) => $nama !== '')
@@ -551,12 +583,17 @@ class GuruController extends Controller
             'nama' => $user->name,
             'email' => $user->email,
             'mapel' => $label !== '' ? $label : null,
+            'mapel_ids' => $this->mapelIdsForForm($user, $profileMapelList, $mapelMaster),
             'mapel_list' => $mapelList,
             'mata_pelajaran_id' => $mapelId ?: null,
             'kelas_ids' => $kelasIds,
             'penugasan_ada' => $this->penugasan->sudahDiatur($user),
             'kelas_diampu' => $kelasDiampu,
             'kelas_detail' => $kelasDetail->all(),
+            'penugasan_groups' => $ringkasan->map(fn (array $group): array => [
+                'mata_pelajaran_id' => (int) $group['mata_pelajaran_id'],
+                'kelas_ids' => array_values(array_map('intval', $group['kelas_ids'])),
+            ])->values()->all(),
             'status' => $user->status,
         ];
     }
@@ -570,7 +607,136 @@ class GuruController extends Controller
     }
 
     /**
-     * @return array{nama: string, nis: string, email: string, mapel: string, mata_pelajaran_id: int|null, kelas_ids: array<int, int>, penugasan_ada: bool, status: string, password: string|null}
+     * Filter tabel dijalankan di SQL sebelum pagination. Aturannya mengikuti
+     * penyaringan yang dulu dilakukan di browser.
+     *
+     * @param  array{q: string, status: string|null, mapel: string|null}  $filter
+     */
+    protected function queryFilteredBuilder(array $filter): Builder
+    {
+        $query = $this->query();
+
+        if ($filter['status'] !== null) {
+            $query->where('status', $filter['status']);
+        }
+
+        if ($filter['mapel'] !== null) {
+            $mapel = $filter['mapel'];
+            $nama = trim((string) (MataPelajaran::query()
+                ->whereRaw('LOWER(nama) = LOWER(?)', [$mapel])
+                ->value('nama') ?? $mapel));
+            $mapelId = MataPelajaran::query()->where('nama', $nama)->value('id');
+            $needle = addcslashes(str_replace(' ', '', mb_strtolower($nama)), '%_\\');
+
+            $query->where(function (Builder $builder) use ($mapelId, $needle): void {
+                $builder->where(function (Builder $assigned) use ($mapelId): void {
+                    $assigned->where('penugasan_diatur', true)
+                        ->whereExists(function ($sub) use ($mapelId): void {
+                            $sub->selectRaw('1')
+                                ->from('penugasan_mengajar')
+                                ->whereColumn('penugasan_mengajar.guru_id', 'users.id')
+                                ->where('penugasan_mengajar.mata_pelajaran_id', $mapelId);
+                        });
+                })->orWhere(function (Builder $legacy) use ($needle): void {
+                    $legacy->where(function (Builder $belumDiatur): void {
+                        $belumDiatur->whereNull('penugasan_diatur')
+                            ->orWhere('penugasan_diatur', false);
+                    })->whereRaw(
+                        "CONCAT(',', LOWER(REPLACE(mata_pelajaran, ' ', '')), ',') LIKE ?",
+                        ['%,'.$needle.',%']
+                    );
+                });
+            });
+        }
+
+        if ($filter['q'] !== '') {
+            $like = '%'.addcslashes($filter['q'], '%_\\').'%';
+
+            $query->where(function (Builder $builder) use ($like): void {
+                $builder->where('name', 'like', $like)
+                    ->orWhere('nip', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return array{q: string, status: string|null, mapel: string|null}
+     */
+    protected function validatedFilter(Request $request): array
+    {
+        return [
+            'q' => $this->queryText($request, 'q', 'search'),
+            'status' => $this->queryValue($request, 'status'),
+            'mapel' => $this->queryValue($request, 'mapel'),
+        ];
+    }
+
+    protected function queryText(Request $request, string $key, ?string $fallback = null): string
+    {
+        $value = $request->query($key);
+        if (($value === null || $value === '') && $fallback !== null) {
+            $value = $request->query($fallback);
+        }
+
+        return trim(is_scalar($value) ? (string) $value : '');
+    }
+
+    protected function queryValue(Request $request, string $key): ?string
+    {
+        $value = $request->query($key);
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
+    }
+
+    /**
+     * Mata pelajaran yang benar-benar dipakai guru, diambil dari seluruh data
+     * supaya pilihan dropdown tidak bergantung pada halaman aktif.
+     *
+     * @return array<int, string>
+     */
+    protected function filterMapelOptions(): array
+    {
+        $master = collect($this->mapelList())
+            ->mapWithKeys(fn (string $nama) => [mb_strtolower($nama) => $nama]);
+
+        $diatur = MataPelajaran::query()
+            ->join('penugasan_mengajar', 'mata_pelajaran.id', '=', 'penugasan_mengajar.mata_pelajaran_id')
+            ->join('users', 'users.id', '=', 'penugasan_mengajar.guru_id')
+            ->where('users.role', 'guru')
+            ->where('users.penugasan_diatur', true)
+            ->distinct()
+            ->orderBy('mata_pelajaran.nama')
+            ->pluck('mata_pelajaran.nama');
+
+        $belumDiatur = User::query()
+            ->where('role', 'guru')
+            ->where(function (Builder $query): void {
+                $query->whereNull('penugasan_diatur')->orWhere('penugasan_diatur', false);
+            })
+            ->pluck('mata_pelajaran')
+            ->flatMap(fn ($value) => collect(explode(',', (string) $value))
+                ->map(fn (string $item) => trim($item)))
+            ->filter(fn (string $nama) => $nama !== '')
+            ->map(fn (string $nama) => $master[mb_strtolower($nama)] ?? null)
+            ->filter();
+
+        return $diatur->concat($belumDiatur)
+            ->unique(fn (string $nama) => mb_strtolower($nama))
+            ->sort(fn (string $a, string $b) => strcasecmp($a, $b))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array{nama: string, nis: string, email: string, mapel: string, status: string, password: string|null}
      */
     protected function validated(Request $request, ?User $user = null): array
     {
@@ -590,10 +756,18 @@ class GuruController extends Controller
                 'max:120',
                 Rule::unique('users', 'email')->ignore($user?->id),
             ],
+            'mapel_ids' => ['sometimes', 'array'],
+            'mapel_ids.*' => ['required', 'integer', 'distinct', 'exists:mata_pelajaran,id'],
+            'base_assignments' => ['present_with:assignments', 'array'],
+            'base_assignments.*.mata_pelajaran_id' => ['required', 'integer', 'exists:mata_pelajaran,id'],
+            'base_assignments.*.kelas_ids' => ['required', 'array', 'min:1'],
+            'base_assignments.*.kelas_ids.*' => ['required', 'integer', 'distinct', 'exists:kelas,id'],
+            'assignments' => ['sometimes', 'array'],
+            'assignments.*.mata_pelajaran_id' => ['required', 'integer', 'distinct', 'exists:mata_pelajaran,id'],
+            'assignments.*.kelas_ids' => ['required', 'array', 'min:1'],
+            'assignments.*.kelas_ids.*' => ['required', 'integer', 'distinct', 'exists:kelas,id'],
+            'confirm_deletions' => ['sometimes', 'boolean'],
             'mapel' => ['nullable', 'string', 'max:120'],
-            'mata_pelajaran_id' => ['nullable', 'integer', 'exists:mata_pelajaran,id'],
-            'kelas_ids' => ['nullable', 'array'],
-            'kelas_ids.*' => ['integer', 'exists:kelas,id'],
             'status' => ['required', Rule::in(self::STATUSES)],
             'password' => [
                 'nullable',
@@ -610,78 +784,61 @@ class GuruController extends Controller
             'email.required' => 'Email wajib diisi.',
             'email.email' => 'Format email tidak valid.',
             'email.unique' => 'Email sudah dipakai akun lain.',
-            'mata_pelajaran_id.exists' => 'Mata pelajaran yang dipilih tidak terdaftar.',
-            'kelas_ids.*.exists' => 'Kelas yang dipilih tidak terdaftar.',
             'status.in' => 'Status akun tidak valid.',
+            'mapel_ids.*.exists' => 'Mata pelajaran yang dipilih tidak tersedia.',
+            'mapel_ids.*.distinct' => 'Mata pelajaran tidak boleh dipilih lebih dari sekali.',
+            'assignments.*.mata_pelajaran_id.exists' => 'Mata pelajaran tidak ditemukan.',
+            'assignments.*.kelas_ids.*.exists' => 'Kelas tidak ditemukan.',
             'password.min' => 'Password minimal terdiri dari '.PasswordPolicy::MIN_LENGTH.' karakter.',
             'password.regex' => 'Password harus mengandung huruf besar dan angka.',
         ]);
 
-        $mapelId = isset($validated['mata_pelajaran_id']) ? (int) $validated['mata_pelajaran_id'] : null;
-        $kelasIds = collect($validated['kelas_ids'] ?? [])
-            ->map(fn ($id) => (int) $id)
-            ->filter(fn (int $id) => $id > 0)
-            ->unique()
-            ->values()
-            ->all();
-
-        $legacyMapel = trim((string) ($validated['mapel'] ?? ''));
-        $legacyOnly = ! $mapelId && empty($kelasIds) && $legacyMapel !== '';
-
-        if ($legacyOnly) {
-            return [
-                'nama' => trim($validated['nama']),
-                'nis' => trim($validated['nis']),
-                'email' => mb_strtolower(trim($validated['email'])),
-                'mapel' => $legacyMapel,
-                'mata_pelajaran_id' => null,
-                'kelas_ids' => [],
-                'penugasan_ada' => false,
-                'status' => $validated['status'],
-                'password' => $validated['password'] ?? null,
-            ];
-        }
-
-        if (! $mapelId && $legacyMapel !== '') {
-            $legacy = MataPelajaran::query()->whereRaw('LOWER(nama) = LOWER(?)', [$legacyMapel])->first()
-                ?? MataPelajaran::query()->where('nama', 'like', '%'.$legacyMapel.'%')->first();
-            if ($legacy) {
-                $mapelId = (int) $legacy->id;
-            }
-        }
-
-        if ($mapelId && empty($kelasIds)) {
-            throw ValidationException::withMessages([
-                'kelas_ids' => 'Pilih minimal satu kelas untuk mata pelajaran yang dipilih.',
-            ]);
-        }
-        if (! $mapelId && ! empty($kelasIds)) {
-            throw ValidationException::withMessages([
-                'mata_pelajaran_id' => 'Mata pelajaran wajib dipilih sebelum memilih kelas.',
-            ]);
-        }
-
-        $mapelNama = '';
-        if ($mapelId) {
-            $mapelNama = trim((string) MataPelajaran::query()->whereKey($mapelId)->value('nama'));
-            if ($mapelNama === '') {
-                throw ValidationException::withMessages([
-                    'mata_pelajaran_id' => 'Mata pelajaran yang dipilih tidak valid.',
-                ]);
-            }
-        }
+        $mapelIds = $validated['mapel_ids'] ?? [];
+        $mapelNames = $mapelIds !== []
+            ? MataPelajaran::query()->whereIn('id', $mapelIds)->orderBy('nama')->pluck('nama')
+                ->map(fn ($nama) => trim((string) $nama))->filter()->values()->all()
+            : [trim((string) ($validated['mapel'] ?? ''))];
+        $mapelNames = array_values(array_filter($mapelNames, fn (string $nama) => $nama !== ''));
 
         return [
             'nama' => trim($validated['nama']),
             'nis' => trim($validated['nis']),
             'email' => mb_strtolower(trim($validated['email'])),
-            'mapel' => $mapelId ? $mapelNama : '',
-            'mata_pelajaran_id' => $mapelId ?: null,
-            'kelas_ids' => $kelasIds,
-            'penugasan_ada' => (bool) $mapelId,
+            'mapel' => implode(', ', $mapelNames),
+            'mapel_ids' => array_values(array_map('intval', $mapelIds)),
+            'assignments_provided' => array_key_exists('assignments', $validated),
+            'base_assignments' => $validated['base_assignments'] ?? [],
+            'assignments' => $validated['assignments'] ?? [],
+            'confirm_deletions' => (bool) ($validated['confirm_deletions'] ?? false),
             'status' => $validated['status'],
             'password' => $validated['password'] ?? null,
         ];
+    }
+
+    /** Pilihan mapel profil memakai master data; penugasan kelas tetap dikelola terpisah. */
+    protected function mapelIdsForForm(User $user, array $mapelNames, ?Collection $mapelMaster = null): array
+    {
+        if ($this->penugasan->sudahDiatur($user)) {
+            $ids = $user->relationLoaded('penugasanMengajar')
+                ? $user->penugasanMengajar->pluck('mata_pelajaran_id')
+                : $user->penugasanMengajar()->distinct()->pluck('mata_pelajaran_id');
+
+            return $ids
+                ->map(fn ($id) => (int) $id)->unique()->values()->all();
+        }
+
+        $namaProfil = collect($mapelNames)
+            ->map(fn (string $nama) => mb_strtolower(trim($nama)))
+            ->filter()
+            ->unique()
+            ->flip();
+
+        return ($mapelMaster ?? MataPelajaran::query()->get(['id', 'nama']))
+            ->groupBy(fn (MataPelajaran $mapel) => mb_strtolower(trim((string) $mapel->nama)))
+            ->filter(fn ($items, string $nama) => $namaProfil->has($nama) && $items->count() === 1)
+            ->map(fn ($items) => (int) $items->first()->id)
+            ->values()
+            ->all();
     }
 
     protected function ensureGuru(User $user): void

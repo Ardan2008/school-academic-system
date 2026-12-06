@@ -43,5 +43,8 @@ _scan_final.php
 test_*.txt
 tests_*_latest.txt
 
-# Project documentation (local only)
-/LAPORAN_PROYEK_SASKANSA.md
+# Temporary Chrome debugging data
+/storage/framework/chrome-debug/
+
+# Unrelated Microsoft Windows directory
+/Microsoft/

@@ -66,7 +66,7 @@
     ];
 @endphp
 
-<div data-bar-chart id="{{ $id }}" class="flex h-full flex-1 flex-col">
+<div data-bar-chart id="{{ $id }}" data-chart-payload="{{ json_encode($payload) }}" class="flex h-full flex-1 flex-col">
     <div class="relative mt-5 flex flex-1 gap-2 sm:mt-6 sm:gap-4 {{ $minHeightClass }}" data-chart>
         {{-- Sumbu Y: label mengisi tinggi plot, spacer h-6 setara baris label sumbu X --}}
         <div class="flex flex-col text-xs text-slate-400">
@@ -113,9 +113,11 @@
 
 <script>
     (function () {
-        const cfg  = @json($payload);
-        const root = document.getElementById(@json($id));
-        if (!root) return;
+        const inisialisasi = (root) => {
+        if (!root || root.dataset.saskansaChartReady === 'true') return;
+        root.dataset.saskansaChartReady = 'true';
+
+        const cfg = JSON.parse(root.dataset.chartPayload || '{}');
 
         const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -395,5 +397,19 @@
 
         void colsEl.offsetHeight; // paksa reflow supaya animasi awal berjalan dari 0
         draw();
+        };
+
+        const inisialisasiSemua = (scope = document) => {
+            scope.querySelectorAll('[data-bar-chart][data-chart-payload]').forEach(inisialisasi);
+        };
+
+        inisialisasiSemua();
+
+        if (!window.saskansaBarChartListener) {
+            window.saskansaBarChartListener = true;
+            document.addEventListener('saskansa:pagination:updated', (acara) => {
+                inisialisasiSemua(acara.detail?.region || document);
+            });
+        }
     })();
 </script>

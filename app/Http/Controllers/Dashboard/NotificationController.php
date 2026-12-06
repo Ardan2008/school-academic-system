@@ -88,9 +88,17 @@ class NotificationController extends Controller
             default => $this->baseQuery($user),
         };
 
+        $untukDashboard = $request->boolean('dashboard');
+        $perHalaman = $untukDashboard ? 5 : 20;
+        $total = $listQuery->count();
+        $halamanAkhir = max(1, (int) ceil($total / $perHalaman));
+        $halaman = $untukDashboard
+            ? min(max(1, (int) $request->query('page', 1)), $halamanAkhir)
+            : 1;
+
         $notifications = $listQuery
             ->orderByDesc('created_at')
-            ->limit(20)
+            ->forPage($halaman, $perHalaman)
             ->get()
             ->map(function ($n) {
                 return [
@@ -110,6 +118,9 @@ class NotificationController extends Controller
         return response()->json([
             'filter' => $filter,
             'notifications' => $notifications,
+            'page' => $halaman,
+            'last_page' => $halamanAkhir,
+            'total' => $total,
             'unread_count' => $unreadCount,
             'counts' => [
                 'all' => $unreadCount + $readCount,

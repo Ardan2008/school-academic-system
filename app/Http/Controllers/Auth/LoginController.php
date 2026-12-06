@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Auth\RoleSessionGuard;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Services\ActivityLogger;
@@ -11,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Tymon\JWTAuth\Exceptions\JWTException;
@@ -22,45 +24,52 @@ class LoginController extends Controller
     {
         // Form login sengaja tidak di-redirect otomatis ke dashboard bila user
         // sudah login, supaya bisa memilih role lain dan login dengan kredensial berbeda.
-        $role = $request->session()->get('login.role', 'admin');
+        $role = (string) $request->session()->get('login.role', 'guru');
 
-        if (! LoginIdentifier::supports($role)) {
-            $role = 'admin';
-        }
-
-        // Latih countdown di frontend bila akun masih lockout; nilainya selalu
-        // dihitung ulang dari database agar akurat walau halaman di-refresh.
-        $lock = null;
-        $lockKey = $request->session()->get('login.lock_key');
-
-        if (is_string($lockKey) && $lockKey !== '' && ($remaining = LoginLockout::remaining($lockKey))) {
-            $lock = [
-                'key' => $lockKey,
-                'retry_after' => $remaining,
-            ];
+        if (! in_array($role, LoginIdentifier::portalRoles(), true)) {
+            $role = 'guru';
         }
 
         return view('auth.login', [
-            'lock' => $lock,
-            'roles' => LoginIdentifier::frontendPayload(),
+            'lock' => $this->lockState($request, ['guru:', 'siswa:']),
+            'attempts' => $this->attemptState($request, ['guru:', 'siswa:']),
+            'roles' => LoginIdentifier::frontendPayload(LoginIdentifier::portalRoles()),
             'selectedRole' => $role,
+        ]);
+    }
+
+    public function showAdminLoginForm(Request $request)
+    {
+        if (Auth::guard('admin')->check()) {
+            return redirect()->route('dashboard.admin.index');
+        }
+
+        return view('auth.admin-login', [
+            'lock' => $this->lockState($request, ['admin:']),
+            'attempts' => $this->attemptState($request, ['admin:']),
+            'identifierError' => $this->firstError($request, ['email', 'role']),
+            'passwordError' => $this->firstError($request, ['password']),
         ]);
     }
 
     public function login(Request $request)
     {
-        $role = (string) $request->input('role', '');
+        $isAdminEndpoint = $request->routeIs('admin.login.store');
+        $allowedRoles = $isAdminEndpoint ? ['admin'] : LoginIdentifier::portalRoles();
+        $role = $isAdminEndpoint ? 'admin' : (string) $request->input('role', '');
 
-        if (! LoginIdentifier::supports($role)) {
+        if (! in_array($role, $allowedRoles, true)) {
             return $this->sendLoginFailed(['role' => 'Pilih role yang valid.'], $request);
         }
 
         $field = LoginIdentifier::field($role);
+        $data = $request->all();
+        $data['role'] = $role;
 
         $validator = Validator::make(
-            $request->all(),
+            $data,
             [
-                'role' => ['required', Rule::in(LoginIdentifier::roles())],
+                'role' => ['required', Rule::in($allowedRoles)],
                 $field => LoginIdentifier::rules($role),
                 'password' => ['required', 'string'],
             ],
@@ -83,6 +92,7 @@ class LoginController extends Controller
         // 1) Akun masih terkunci -> tolak percobaan login (termasuk password benar).
         if ($remaining = LoginLockout::remaining($lockKey)) {
             $request->session()->put('login.lock_key', $lockKey);
+            $request->session()->put('login.attempt_key', $lockKey);
 
             return $this->sendLocked(
                 'Terlalu banyak percobaan login. Akun sementara dikunci.',
@@ -97,9 +107,11 @@ class LoginController extends Controller
         $loginFailed = function (string $message) use ($request, $field, $lockKey) {
             $state = LoginLockout::recordFailure($lockKey);
 
+            $request->session()->put('login.attempt_key', $lockKey);
+
             // Belum mencapai batas kegagalan -> cukup tampilkan error login biasa.
             if ($state['retry_after'] === null) {
-                return $this->sendLoginFailed([$field => $message], $request);
+                return $this->sendLoginFailed([$field => $message], $request, $state['attempts']);
             }
 
             // Kegagalan ke-5 ke atas -> akun terkunci, tampilkan countdown.
@@ -138,6 +150,20 @@ class LoginController extends Controller
 
         $guard = $user->role;
 
+        // Cek sebelum state login dibersihkan. Sesi yang sudah membawa identitas
+        // login tidak perlu memutar ID lagi; rotasi cukup sekali saat sesi tamu
+        // berubah menjadi sesi terautentikasi.
+        $sessionTerautentikasi = false;
+        foreach (['web', 'admin', 'guru', 'siswa'] as $guardName) {
+            try {
+                if ($request->session()->has(Auth::guard($guardName)->getName())) {
+                    $sessionTerautentikasi = true;
+                    break;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
         // Bersihkan hanya state milik role yang sedang login. State role lain
         // pada sesi/browser yang sama dibiarkan utuh agar tiap tab tetap
         // terisolasi dan login role baru tidak menendang role yang sedang aktif.
@@ -148,20 +174,36 @@ class LoginController extends Controller
                 $request->session()->forget($key);
             }
         }
-        $request->session()->forget(['login.lock_key', 'login.role']);
+        $request->session()->forget([
+            'login.lock_key',
+            'login.attempt_key',
+            'login.role',
+        ]);
 
         // Buang seluruh instance guard yang ter-cache agar tidak ada sisa
         // referensi user dari sesi sebelumnya (pengganti setUser(null) yang
         // tidak menerima null secara type-safe).
         Auth::forgetGuards();
 
-        // Rotasi & penghancuran ID sesi lama ditangani oleh guard login()
-        // (updateSession() memanggil regenerate(true)), sehingga tidak perlu
-        // regenerate() manual yang justru meninggalkan ID sesi lama valid.
-        Auth::guard('web')->login($user);
+        // Rotasi & penghancuran ID sesi lama tetap dilakukan pada login pertama
+        // (tamu -> login) untuk mencegah session fixation. Login role berikutnya
+        // pada browser yang sama memakai ID sesi yang sudah terautentikasi supaya
+        // cookie lama di tab lain tidak kehilangan sesi role tersebut.
+        if (! $sessionTerautentikasi) {
+            Auth::guard('web')->login($user);
+        } else {
+            $request->session()->put(Auth::guard('web')->getName(), $user->getAuthIdentifier());
+        }
+
         if (in_array($guard, ['admin', 'guru', 'siswa'], true)) {
             try {
-                Auth::guard($guard)->login($user);
+                $roleGuard = Auth::guard($guard);
+
+                if ($roleGuard instanceof RoleSessionGuard) {
+                    $roleGuard->loginWithoutRegeneratingSession($user);
+                } else {
+                    $roleGuard->login($user);
+                }
             } catch (\Throwable $e) {
             }
         }
@@ -198,22 +240,101 @@ class LoginController extends Controller
             ]);
         }
 
-        // `intended` dapat menunjuk ke "/dashboard" generik (mis. saat tamu
-        // mencoba membuka dashboard lalu diarahkan ke login). Dashboard generik
-        // menentukan role dari guard `web` yang berisi role terakhir login,
-        // sehingga berpotensi menampilkan role yang salah bila ada role lain
-        // yang login di tab lain pada browser yang sama. Buang intended generik
-        // itu agar tujuan jatuh ke dashboard khusus role.
-        $intended = $request->session()->pull('url.intended');
-        $intendedPath = is_string($intended) ? rtrim((string) parse_url($intended, PHP_URL_PATH), '/') : null;
+        // `intended` bisa berasal dari halaman role lain (mis. logout dari
+        // admin, membuka Data Siswa admin, lalu login sebagai guru). Redirect
+        // ke URL tersebut akan menghasilkan 403. Terima hanya intended yang
+        // masih berada di dashboard role yang baru saja login, dan jangan
+        // pakai intended sama sekali pada login pertama yang wajib ubah password.
+        $storedIntended = $request->session()->pull('url.intended');
+        $intended = $needsPasswordSetup
+            ? null
+            : $this->intendedForRole($storedIntended, $user->role);
 
-        if ($intendedPath === '/dashboard') {
-            $intended = null;
+        return redirect()->to($intended ?? $redirect);
+    }
+
+    /**
+     * Amankan redirect `url.intended`: hanya halaman milik role yang sedang
+     * login yang boleh dipakai. Path buatan ini juga membuang host luar apa pun
+     * supaya redirect tidak bisa keluar dari aplikasi.
+     */
+    protected function intendedForRole(mixed $intended, string $role): ?string
+    {
+        if (! is_string($intended) || $intended === '') {
+            return null;
         }
 
-        return ($intended !== null && $intended !== '')
-            ? redirect()->to($intended)
-            : redirect()->to($redirect);
+        $path = rtrim((string) parse_url($intended, PHP_URL_PATH), '/');
+        $prefix = '/dashboard/'.$role;
+
+        if ($path !== $prefix && ! str_starts_with($path, $prefix.'/')) {
+            return null;
+        }
+
+        $query = (string) parse_url($intended, PHP_URL_QUERY);
+
+        return $path.($query !== '' ? '?'.$query : '');
+    }
+
+    protected function lockState(Request $request, array $prefixes): ?array
+    {
+        $key = $request->session()->get('login.lock_key');
+
+        if (! is_string($key) || $key === '' || ! $this->keyMatches($key, $prefixes)) {
+            return null;
+        }
+
+        $remaining = LoginLockout::remaining($key);
+
+        return $remaining !== null ? ['key' => $key, 'retry_after' => $remaining] : null;
+    }
+
+    protected function attemptState(Request $request, array $prefixes): int
+    {
+        $key = $request->session()->get('login.attempt_key');
+
+        if (! is_string($key) || $key === '' || ! $this->keyMatches($key, $prefixes)) {
+            return 0;
+        }
+
+        return LoginLockout::attempts($key);
+    }
+
+    protected function keyMatches(string $key, array $prefixes): bool
+    {
+        foreach ($prefixes as $prefix) {
+            if (str_starts_with($key, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function firstError(Request $request, array $keys): ?string
+    {
+        $errors = $request->session()->get('errors');
+
+        foreach ($keys as $key) {
+            $message = null;
+
+            if ($errors instanceof ViewErrorBag) {
+                $message = $errors->first($key);
+            } elseif (is_array($errors)) {
+                $bag = $errors['default'] ?? $errors;
+
+                if (is_array($bag)) {
+                    $messages = $bag['messages'][$key] ?? $bag[$key] ?? null;
+                    $message = is_array($messages) ? reset($messages) : $messages;
+                }
+            }
+
+            if (is_string($message) && $message !== '') {
+                return $message;
+            }
+        }
+
+        return null;
     }
 
     public function logout(Request $request)
@@ -295,12 +416,29 @@ class LoginController extends Controller
             $request->session()->forget('jwt_token');
         }
 
-        $request->session()->forget(['login.lock_key', 'login.role']);
+        $request->session()->forget([
+            'login.lock_key',
+            'login.attempt_key',
+            'login.role',
+        ]);
 
-        return redirect()->route('login')
+        $loggedOutRole = in_array($guard, $roleGuards, true) ? $guard : null;
+        $redirectUrl = $guard === 'admin' ? route('admin.login') : route('login');
+        $pesan = 'Berhasil keluar dari akun.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'logged_out' => true,
+                'logged_out_role' => $loggedOutRole,
+                'message' => $pesan,
+                'redirect' => $redirectUrl,
+            ]);
+        }
+
+        return redirect()->to($redirectUrl)
             ->with('logged_out', true)
-            ->with('logged_out_role', in_array($guard, $roleGuards, true) ? $guard : null)
-            ->with('success', 'Berhasil keluar dari akun.');
+            ->with('logged_out_role', $loggedOutRole)
+            ->with('success', $pesan);
     }
 
     /**
@@ -323,14 +461,34 @@ class LoginController extends Controller
         return $relabeled;
     }
 
-    protected function sendLoginFailed(array $errors, Request $request)
+    protected function sendLoginFailed(array $errors, Request $request, ?int $attempts = null)
     {
         if ($request->expectsJson()) {
-            return response()->json([
+            $normalized = [];
+
+            foreach ($errors as $key => $messages) {
+                $normalized[$key] = is_array($messages) ? array_values($messages) : [$messages];
+            }
+
+            $firstMessage = reset($normalized);
+            $firstMessage = is_array($firstMessage) ? reset($firstMessage) : $firstMessage;
+
+            $response = [
                 'status' => 'error',
-                'message' => reset($errors),
-                'errors' => $errors,
-            ], 422);
+                'message' => is_string($firstMessage) && $firstMessage !== ''
+                    ? $firstMessage
+                    : 'Login gagal.',
+                'errors' => $normalized,
+            ];
+
+            if ($attempts !== null) {
+                $response['data'] = [
+                    'attempts' => $attempts,
+                    'threshold' => LoginLockout::THRESHOLD,
+                ];
+            }
+
+            return response()->json($response, 422);
         }
 
         throw ValidationException::withMessages($errors);
@@ -350,6 +508,7 @@ class LoginController extends Controller
                     'field' => $field,
                     'lock_key' => $lockKey,
                     'attempts' => LoginLockout::attempts($lockKey),
+                    'threshold' => LoginLockout::THRESHOLD,
                     'retry_after' => $retryAfter,
                 ],
             ], 429);

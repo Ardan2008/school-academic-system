@@ -84,7 +84,7 @@
     </div>
 
     {{-- Panel Utama --}}
-    <div class="panel-card overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+    <div class="panel-card overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm" data-pagination-region="kendala-akun">
 
         <div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div class="flex min-w-0 items-center gap-3">
@@ -101,7 +101,7 @@
         </div>
 
         {{-- Form Pencarian & Filter --}}
-        <form method="GET" action="{{ route('dashboard.admin.kendala-akun.index') }}"
+        <form method="GET" action="{{ route('dashboard.admin.kendala-akun.index') }}" data-pagination-filter
               class="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/40 p-4 sm:flex-row sm:items-center sm:gap-2.5 sm:p-5">
 
             <div class="relative flex-1">
@@ -146,6 +146,7 @@
             @if ($search !== '' || $status !== '' || $role !== '')
                 <a href="{{ route('dashboard.admin.kendala-akun.index') }}"
                    title="Reset semua filter"
+                   data-pagination-filter
                    class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50">
                     <x-lucide-rotate-ccw class="h-4 w-4" />
                     Reset
@@ -167,6 +168,7 @@
                 </p>
                 @if ($search !== '' || $status !== '' || $role !== '')
                     <a href="{{ route('dashboard.admin.kendala-akun.index') }}"
+                       data-pagination-filter
                        class="text-xs text-primary-60 underline underline-offset-2 hover:text-primary-70">
                         Hapus semua filter
                     </a>
@@ -226,9 +228,10 @@
                                 </td>
                                 <td class="px-5 py-3.5 text-center">
                                     <a href="{{ route('dashboard.admin.kendala-akun.show', $item) }}"
-                                       class="inline-flex items-center gap-1 rounded-lg bg-primary-60 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-70">
-                                        <x-lucide-eye class="h-3.5 w-3.5" />
-                                        Detail
+                                       title="Lihat Detail"
+                                       aria-label="Lihat Detail"
+                                       class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-primary-60 bg-transparent text-primary-60 transition-colors duration-200 hover:bg-primary-60/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-60/30">
+                                        <x-lucide-eye class="h-4 w-4" />
                                     </a>
                                 </td>
                             </tr>
@@ -281,7 +284,7 @@
                     dari {{ $requests->total() }} pengajuan
                 </p>
                 @if ($requests->hasPages())
-                    <div class="flex flex-wrap items-center gap-1">
+                    <div class="flex flex-wrap items-center gap-1" data-pagination-native>
                         @if ($requests->onFirstPage())
                             <span class="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg border border-slate-100 bg-white text-slate-300">
                                 <x-lucide-chevron-left class="h-4 w-4" />

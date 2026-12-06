@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\JadwalPelajaran;
+use App\Models\JamBelajarKonfigurasi;
 use App\Models\SesiJamBelajar;
 use App\Services\ActivityLogger;
 use App\Services\JadwalGuruService;
@@ -36,36 +37,52 @@ class JamBelajarController extends Controller
     public function updateOperasional(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'jam_masuk' => ['required', 'date_format:H:i'],
-            'jam_selesai' => ['required', 'date_format:H:i'],
+            'jam_masuk_senin_kamis' => ['required', 'date_format:H:i'],
+            'jam_selesai_senin_kamis' => ['required', 'date_format:H:i'],
+            'jam_masuk_jumat' => ['required', 'date_format:H:i'],
+            'jam_selesai_jumat' => ['required', 'date_format:H:i'],
             'keterangan' => ['nullable', 'string', 'max:255'],
             'hari_aktif' => ['sometimes', 'array', 'min:1'],
-            'hari_aktif.*' => ['string', Rule::in(JadwalPelajaran::HARI)],
+            'hari_aktif.*' => ['string', Rule::in(JamBelajarKonfigurasi::HARI_OPERASIONAL)],
             'konfirmasi_hari_nonaktif' => ['sometimes', 'boolean'],
+            'konfirmasi_jam_operasional' => ['sometimes', 'boolean'],
         ]);
 
-        $masuk = substr((string) $data['jam_masuk'], 0, 5);
-        $selesai = substr((string) $data['jam_selesai'], 0, 5);
+        $rentangBaru = [
+            JamBelajarKonfigurasi::GRUP_SENIN_KAMIS => [
+                'mulai' => substr((string) $data['jam_masuk_senin_kamis'], 0, 5),
+                'selesai' => substr((string) $data['jam_selesai_senin_kamis'], 0, 5),
+            ],
+            JamBelajarKonfigurasi::GRUP_JUMAT => [
+                'mulai' => substr((string) $data['jam_masuk_jumat'], 0, 5),
+                'selesai' => substr((string) $data['jam_selesai_jumat'], 0, 5),
+            ],
+        ];
 
-        if ($masuk >= $selesai) {
-            $this->gagal('jam_selesai', 'Jam selesai sekolah harus lebih lambat dari jam masuk sekolah.');
+        foreach ($rentangBaru as $grup => $rentang) {
+            if ($rentang['mulai'] >= $rentang['selesai']) {
+                $this->gagal(
+                    'jam_selesai_'.$grup,
+                    'Jam selesai harus lebih lambat dari jam masuk pada kelompok hari '.$grup.'.'
+                );
+            }
         }
 
-        $sesiLuar = $this->jamBelajar->sesiDiLuarRentang($masuk, $selesai);
-        $jadwalLuar = $this->jamBelajar->jadwalDiLuarRentang($masuk, $selesai);
+        $sesiLuar = $this->jamBelajar->sesiDiLuarRentangBaru($rentangBaru);
+        $jadwalLuar = $this->jamBelajar->jadwalDiLuarRentangBaru($rentangBaru);
 
-        if ($sesiLuar->isNotEmpty() || $jadwalLuar->isNotEmpty()) {
-            $pesan = [];
+        if ($sesiLuar->isNotEmpty()) {
+            $this->gagal(
+                'jam_selesai_senin_kamis',
+                $sesiLuar->count().' sesi masih berada di luar kedua rentang jam operasional. Sesuaikan terlebih dahulu sebelum mengubah jam operasional.'
+            );
+        }
 
-            if ($sesiLuar->isNotEmpty()) {
-                $pesan[] = $sesiLuar->count().' sesi masih berada di luar rentang '.$masuk.'–'.$selesai.'.';
-            }
-
-            if ($jadwalLuar->isNotEmpty()) {
-                $pesan[] = $jadwalLuar->count().' jadwal tersimpan berada di luar rentang '.$masuk.'–'.$selesai.'.';
-            }
-
-            $this->gagal('jam_selesai', implode(' ', $pesan).' Sesuaikan terlebih dahulu sebelum mengubah jam operasional.');
+        if ($jadwalLuar->isNotEmpty() && ! $request->boolean('konfirmasi_jam_operasional')) {
+            $this->gagal(
+                'jam_selesai_jumat',
+                $jadwalLuar->count().' jadwal tersimpan berada di luar jam operasional baru. Jadwal tidak akan dihapus. Konfirmasi perubahan untuk tetap melanjutkan.'
+            );
         }
 
         $konfigurasi = $this->jamBelajar->konfigurasi();
@@ -91,54 +108,46 @@ class JamBelajarController extends Controller
         }
 
         $pembaruan = [
-            'jam_masuk' => $masuk,
-            'jam_selesai' => $selesai,
+            'jam_masuk' => $rentangBaru[JamBelajarKonfigurasi::GRUP_SENIN_KAMIS]['mulai'],
+            'jam_selesai' => $rentangBaru[JamBelajarKonfigurasi::GRUP_SENIN_KAMIS]['selesai'],
+            'jam_masuk_senin_kamis' => $rentangBaru[JamBelajarKonfigurasi::GRUP_SENIN_KAMIS]['mulai'],
+            'jam_selesai_senin_kamis' => $rentangBaru[JamBelajarKonfigurasi::GRUP_SENIN_KAMIS]['selesai'],
+            'jam_masuk_jumat' => $rentangBaru[JamBelajarKonfigurasi::GRUP_JUMAT]['mulai'],
+            'jam_selesai_jumat' => $rentangBaru[JamBelajarKonfigurasi::GRUP_JUMAT]['selesai'],
             'keterangan' => filled($data['keterangan'] ?? null) ? trim((string) $data['keterangan']) : null,
             'hari_aktif' => $hariBaru,
         ];
 
         if (PerbandinganData::identik($konfigurasi, $pembaruan, [
-            'jam_masuk' => fn ($nilai, $model) => substr((string) $model->jam_masuk, 0, 5),
-            'jam_selesai' => fn ($nilai, $model) => substr((string) $model->jam_selesai, 0, 5),
+            'jam_masuk_senin_kamis' => fn ($nilai, $model) => substr((string) $model->jam_masuk_senin_kamis, 0, 5),
+            'jam_selesai_senin_kamis' => fn ($nilai, $model) => substr((string) $model->jam_selesai_senin_kamis, 0, 5),
+            'jam_masuk_jumat' => fn ($nilai, $model) => substr((string) $model->jam_masuk_jumat, 0, 5),
+            'jam_selesai_jumat' => fn ($nilai, $model) => substr((string) $model->jam_selesai_jumat, 0, 5),
             'hari_aktif' => fn ($nilai, $model) => $this->jamBelajar->hariAktif($model),
         ])) {
             return response()->json([
                 'status' => 'success',
                 'message' => 'Jam operasional sekolah berhasil diperbarui.',
-                'data' => [
-                    'konfigurasi' => [
-                        'id' => $konfigurasi->id,
-                        'jam_masuk' => $konfigurasi->jamMasukLabel(),
-                        'jam_selesai' => $konfigurasi->jamSelesaiLabel(),
-                        'keterangan' => $konfigurasi->keterangan,
-                        'hari_aktif' => $this->jamBelajar->hariAktif($konfigurasi),
-                        'jadwal_per_hari' => $this->jamBelajar->jumlahJadwalPerHari(),
-                    ],
-                ],
+                'data' => $this->dataKonfigurasi($konfigurasi),
             ]);
         }
 
         $konfigurasi->update($pembaruan);
 
         $this->catat(
-            'Memperbarui jam operasional sekolah menjadi '.$masuk.'–'.$selesai
-                .' dan hari belajar '.implode(', ', $this->jamBelajar->hariAktif($konfigurasi)).'.',
+            'Memperbarui jam operasional Senin–Kamis menjadi '
+                .$rentangBaru[JamBelajarKonfigurasi::GRUP_SENIN_KAMIS]['mulai'].'–'
+                .$rentangBaru[JamBelajarKonfigurasi::GRUP_SENIN_KAMIS]['selesai']
+                .' dan Jumat menjadi '.$rentangBaru[JamBelajarKonfigurasi::GRUP_JUMAT]['mulai'].'–'
+                .$rentangBaru[JamBelajarKonfigurasi::GRUP_JUMAT]['selesai']
+                .' serta hari belajar '.implode(', ', $this->jamBelajar->hariAktif($konfigurasi)).'.',
             $request
         );
 
         return response()->json([
             'status' => 'success',
             'message' => 'Jam operasional sekolah berhasil diperbarui.',
-            'data' => [
-                'konfigurasi' => [
-                    'id' => $konfigurasi->id,
-                    'jam_masuk' => $konfigurasi->jamMasukLabel(),
-                    'jam_selesai' => $konfigurasi->jamSelesaiLabel(),
-                    'keterangan' => $konfigurasi->keterangan,
-                    'hari_aktif' => $this->jamBelajar->hariAktif($konfigurasi),
-                    'jadwal_per_hari' => $this->jamBelajar->jumlahJadwalPerHari(),
-                ],
-            ],
+            'data' => $this->dataKonfigurasi($konfigurasi->fresh()),
         ]);
     }
 
@@ -361,11 +370,29 @@ class JamBelajarController extends Controller
             $this->gagal('jam_selesai', 'Jam selesai sesi harus lebih lambat dari jam mulai sesi.');
         }
 
-        if (! $this->jamBelajar->dalamRentang($data['jam_mulai'], $data['jam_selesai'])) {
+        $rentangSekarang = collect($konfigurasi->rentangSemua())
+            ->mapWithKeys(fn (array $rentang) => [
+                $rentang['grup'] => ['mulai' => $rentang['mulai'], 'selesai' => $rentang['selesai']],
+            ])
+            ->all();
+        $cocok = collect($rentangSekarang)->contains(
+            fn (array $rentang) => $this->jamBelajar->dalamRentang(
+                $data['jam_mulai'],
+                $data['jam_selesai'],
+                $rentang['mulai'],
+                $rentang['selesai']
+            )
+        );
+
+        if (! $cocok) {
+            $seninKamis = $konfigurasi->rentangGrup(JamBelajarKonfigurasi::GRUP_SENIN_KAMIS);
+            $jumat = $konfigurasi->rentangGrup(JamBelajarKonfigurasi::GRUP_JUMAT);
+
             $this->gagal(
                 'jam_mulai',
-                'Sesi harus berada di dalam jam operasional '
-                    .$konfigurasi->jamMasukLabel().'–'.$konfigurasi->jamSelesaiLabel().'.'
+                'Sesi harus berada di dalam jam operasional Senin–Kamis '
+                    .$seninKamis['mulai'].'–'.$seninKamis['selesai']
+                    .' atau Jumat '.$jumat['mulai'].'–'.$jumat['selesai'].'.'
             );
         }
 
@@ -400,6 +427,26 @@ class JamBelajarController extends Controller
         }
 
         return $data;
+    }
+
+    /** @return array<string, mixed> */
+    private function dataKonfigurasi(JamBelajarKonfigurasi $konfigurasi): array
+    {
+        return [
+            'konfigurasi' => [
+                'id' => $konfigurasi->id,
+                'jam_masuk' => $konfigurasi->jamMasukLabel(),
+                'jam_selesai' => $konfigurasi->jamSelesaiLabel(),
+                'jam_masuk_senin_kamis' => substr((string) $konfigurasi->jam_masuk_senin_kamis, 0, 5),
+                'jam_selesai_senin_kamis' => substr((string) $konfigurasi->jam_selesai_senin_kamis, 0, 5),
+                'jam_masuk_jumat' => substr((string) $konfigurasi->jam_masuk_jumat, 0, 5),
+                'jam_selesai_jumat' => substr((string) $konfigurasi->jam_selesai_jumat, 0, 5),
+                'rentang' => $konfigurasi->rentangSemua(),
+                'keterangan' => $konfigurasi->keterangan,
+                'hari_aktif' => $this->jamBelajar->hariAktif($konfigurasi),
+                'jadwal_per_hari' => $this->jamBelajar->jumlahJadwalPerHari(),
+            ],
+        ];
     }
 
     /** @return array<int, array<string, mixed>> */

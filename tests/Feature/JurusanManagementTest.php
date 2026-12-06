@@ -66,7 +66,7 @@ class JurusanManagementTest extends TestCase
         $response->assertOk();
 
         $this->assertSame(1, preg_match(
-            '/^\s*const data = (.+);$/m',
+            '/^\s*(?:const|let|var) data = (.+);$/m',
             $response->getContent(),
             $match
         ), 'Payload jurusan tidak ditemukan di halaman Data Jurusan.');

@@ -12,6 +12,7 @@ use App\Models\PasswordResetRequest;
 use App\Models\Pengumuman;
 use App\Models\Tugas;
 use App\Models\User;
+use App\Support\Periode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
@@ -369,8 +370,12 @@ class GlobalSearchService
     protected function searchSiswa(User $user, string $q, array &$results): void
     {
         // 1. Jadwal Pelajaran
+        $periode = Periode::periodeSekarang();
         JadwalPelajaran::query()
             ->untukRombel($user->kelas, $user->jurusan)
+            ->where('tahun_ajaran', $periode['tahun_ajaran'])
+            ->where('semester', $periode['semester'])
+            ->published()
             ->with(['mataPelajaran', 'guru'])
             ->where(function (Builder $b) use ($q) {
                 $b->whereRaw('LOWER(hari) LIKE ?', ["%{$q}%"])

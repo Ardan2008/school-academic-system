@@ -4,6 +4,7 @@
 @section('subtitle', 'Dashboard Siswa')
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     <x-dashboard.animations />
 
     <div id="tugas-materi-page" data-dashboard>
@@ -130,9 +131,10 @@
                 @endforeach
             </div>
 
+            <div data-pagination-region="tugas-materi-siswa">
             {{-- Tab Tugas / Materi (server-side lewat query string) --}}
             <div class="mt-5 flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-100 bg-white p-1 shadow-sm sm:mt-6" data-reveal>
-                <a href="{{ $tabUrl('tugas', $status, $q) }}"
+                <a href="{{ $tabUrl('tugas', $status, $q) }}" data-pagination-link
                    @class([
                         'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
                         'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $tab === 'tugas',
@@ -147,7 +149,7 @@
                     ])>{{ $ringkasan['total_tugas'] }}</span>
                 </a>
 
-                <a href="{{ $tabUrl('materi', null, $q) }}"
+                <a href="{{ $tabUrl('materi', null, $q) }}" data-pagination-link
                    @class([
                         'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
                         'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $tab === 'materi',
@@ -165,6 +167,7 @@
 
             {{-- Pencarian tugas/materi (server-side, mempertahankan tab & filter) --}}
             <form method="GET" action="{{ route('dashboard.siswa.tugas-materi.index') }}"
+                  data-pagination-filter data-pagination-target="tugas-materi-siswa"
                   class="mt-4 flex items-center gap-2">
                 <input type="hidden" name="tab" value="{{ $tab }}">
                 @if ($tab === 'tugas' && $status !== null)
@@ -185,7 +188,7 @@
                         class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm text-slate-800 placeholder-slate-400 shadow-xs transition focus:border-primary-50 focus:outline-none focus:ring-2 focus:ring-primary-50/30"
                     />
                     @if ($q !== '')
-                        <a href="{{ $tabUrl($tab, $tab === 'tugas' ? $status : null) }}"
+                        <a href="{{ $tabUrl($tab, $tab === 'tugas' ? $status : null) }}" data-pagination-link
                            aria-label="Bersihkan pencarian"
                            title="Bersihkan pencarian"
                            class="absolute inset-y-0 right-2 flex items-center px-1 text-slate-400 transition hover:text-slate-600">
@@ -214,7 +217,7 @@
                     @endphp
 
                     @foreach ($chips as $chip)
-                        <a href="{{ $tabUrl('tugas', $chip['kode'], $q) }}"
+                        <a href="{{ $tabUrl('tugas', $chip['kode'], $q) }}" data-pagination-link
                            @class([
                                 'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60',
                                 'bg-primary-60 text-white shadow-sm shadow-primary-60/25' => $status === $chip['kode'],
@@ -278,7 +281,7 @@
                                             $pengumpulan = $item->pengumpulan->first();
                                         @endphp
                                         <tr class="transition hover:bg-blue-50/40">
-                                            <td class="px-4 py-3.5 text-center text-xs text-slate-500">{{ $i + 1 }}</td>
+                                            <td class="px-4 py-3.5 text-center text-xs text-slate-500">{{ ($tugas->firstItem() ?? 1) + $i }}</td>
                                             <td class="px-4 py-3.5">
                                                 <button type="button"
                                                         data-detail-trigger
@@ -309,13 +312,15 @@
                                             <td class="px-4 py-3.5 text-slate-600">{{ $item->guru?->name ?? '—' }}</td>
                                             <td class="px-4 py-3.5">
                                                 @if ($item->deadline !== null)
-                                                    <p class="tabular-nums text-slate-700">{{ \App\Support\Waktu::tanggal($item->deadline) }}</p>
-                                                    <p @class([
-                                                        'mt-0.5 text-xs font-medium',
-                                                        'text-rose-600' => $st['kode'] === 'terlambat',
-                                                        'text-amber-600' => $st['kode'] === 'menunggu',
-                                                        'text-slate-400' => $st['kode'] === 'dikumpulkan',
-                                                    ])>{{ $item->labelDeadline() }}</p>
+                                                    <p class="tabular-nums text-slate-700">{{ \App\Support\Waktu::tanggalJam($item->deadline) }}</p>
+                                                    @if ($st['kode'] === 'dikumpulkan')
+                                                        <p class="mt-0.5 text-xs font-medium text-emerald-600">Tugas sudah dikumpulkan</p>
+                                                    @else
+                                                        <p class="mt-0.5 inline-flex items-center gap-1 text-xs font-medium tabular-nums text-slate-500" data-deadline-countdown data-deadline="{{ \App\Support\Waktu::zona($item->deadline)->timestamp }}">
+                                                            <x-lucide-clock class="h-3 w-3 shrink-0" />
+                                                            <span data-countdown-value>00:00:00</span>
+                                                        </p>
+                                                    @endif
                                                 @else
                                                     <span class="text-xs text-slate-400">Tanpa tenggat</span>
                                                 @endif
@@ -343,6 +348,8 @@
                                                         data-action="{{ route('dashboard.siswa.tugas-materi.pengumpulan.store', $item) }}"
                                                         data-judul="{{ $item->judul }}"
                                                         data-jawaban="{{ old('jawaban', $pengumpulan?->jawaban) }}"
+                                                        data-waktu="{{ $pengumpulan?->dikumpulkan_at ? \App\Support\Waktu::tanggalJam($pengumpulan->dikumpulkan_at) : '' }}"
+                                                        data-lampiran="{{ json_encode(($pengumpulan?->lampiran ?? collect())->map(fn ($file) => ['id' => $file->id, 'nama' => $file->nama_file, 'format' => strtoupper($file->ekstensi), 'ukuran' => $file->ukuran])->values(), JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_HEX_TAG) }}"
                                                         data-sudah="{{ $pengumpulan !== null ? '1' : '0' }}"
                                                         class="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-primary-60 transition hover:bg-slate-50">
                                                     <x-lucide-send class="h-3.5 w-3.5" />
@@ -422,7 +429,12 @@
                                         ])>
                                             <x-lucide-clock class="h-3.5 w-3.5 shrink-0" />
                                             @if ($item->deadline !== null)
-                                                {{ \App\Support\Waktu::tanggal($item->deadline) }} · {{ $item->labelDeadline() }}
+                                                <span>{{ \App\Support\Waktu::tanggalJam($item->deadline) }}</span>
+                                                @if ($st['kode'] === 'dikumpulkan')
+                                                    <span class="text-emerald-600">Tugas sudah dikumpulkan</span>
+                                                @else
+                                                    <span class="tabular-nums" data-deadline-countdown data-deadline="{{ \App\Support\Waktu::zona($item->deadline)->timestamp }}"><span data-countdown-value>00:00:00</span></span>
+                                                @endif
                                             @else
                                                 Tanpa tenggat
                                             @endif
@@ -445,6 +457,8 @@
                                             data-action="{{ route('dashboard.siswa.tugas-materi.pengumpulan.store', $item) }}"
                                             data-judul="{{ $item->judul }}"
                                             data-jawaban="{{ old('jawaban', $pengumpulan?->jawaban) }}"
+                                            data-waktu="{{ $pengumpulan?->dikumpulkan_at ? \App\Support\Waktu::tanggalJam($pengumpulan->dikumpulkan_at) : '' }}"
+                                            data-lampiran="{{ json_encode(($pengumpulan?->lampiran ?? collect())->map(fn ($file) => ['id' => $file->id, 'nama' => $file->nama_file, 'format' => strtoupper($file->ekstensi), 'ukuran' => $file->ukuran])->values(), JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_HEX_TAG) }}"
                                             data-sudah="{{ $pengumpulan !== null ? '1' : '0' }}"
                                             class="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-primary-60 transition hover:bg-slate-50">
                                         <x-lucide-send class="h-3.5 w-3.5" />
@@ -454,6 +468,9 @@
                             @endforeach
                         </div>
                     @endif
+                    <div class="border-t border-slate-100 px-4 py-3">
+                        <x-ui.server-pagination :paginator="$tugas" label="tugas" />
+                    </div>
                 </div>
             @else
                 {{-- Daftar materi --}}
@@ -498,7 +515,7 @@
                                 <tbody class="divide-y divide-slate-100 text-slate-800">
                                     @foreach ($materi as $i => $item)
                                         <tr class="transition hover:bg-blue-50/40">
-                                            <td class="px-4 py-3.5 text-center text-xs text-slate-500">{{ $i + 1 }}</td>
+                                            <td class="px-4 py-3.5 text-center text-xs text-slate-500">{{ ($materi->firstItem() ?? 1) + $i }}</td>
                                             <td class="px-4 py-3.5">
                                                 <div class="flex items-start gap-2.5">
                                                     <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-10 text-primary-70">
@@ -592,8 +609,12 @@
                             @endforeach
                         </div>
                     @endif
+                    <div class="border-t border-slate-100 px-4 py-3">
+                        <x-ui.server-pagination :paginator="$materi" label="materi" />
+                    </div>
                 </div>
             @endif
+            </div>
         @endif
 
         <div id="detail-tugas-modal"
@@ -746,7 +767,7 @@
                         <x-lucide-x class="h-4.5 w-4.5" />
                     </button>
                 </div>
-                <form id="pengumpulan-form" method="POST" action="#" class="flex min-h-0 flex-1 flex-col">
+                <form id="pengumpulan-form" method="POST" action="#" enctype="multipart/form-data" class="flex min-h-0 flex-1 flex-col">
                     @csrf
                     <div class="overflow-y-auto px-5 py-4">
                         <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -756,18 +777,39 @@
                                     Jawaban yang Anda kirim akan disimpan sebagai pengumpulan tugas ini.
                                 </p>
                             </div>
+                            <p data-submit-prev-info hidden class="mt-2 border-t border-amber-200 pt-2 text-[11px] font-medium text-amber-800"></p>
                         </div>
-                        <label for="pengumpulan-jawaban" class="mt-4 block text-xs font-semibold text-slate-600">Jawaban / Catatan Pengumpulan</label>
+                        <label for="pengumpulan-jawaban" class="mt-4 block text-xs font-semibold text-slate-600">Jawaban / Catatan Pengumpulan (Opsional)</label>
                         <textarea id="pengumpulan-jawaban"
                                   name="jawaban"
                                   rows="6"
-                                  required
                                   maxlength="5000"
-                                  placeholder="Tulis jawaban atau catatan pengumpulan..."
+                                  placeholder="Tulis jawaban atau catatan tambahan jika diperlukan..."
                                   class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder-slate-400 outline-none transition focus:border-primary-50 focus:ring-2 focus:ring-primary-50/30"></textarea>
                         <div class="mt-1 flex items-center justify-between text-xs text-slate-400">
-                            <span data-submit-error role="alert" class="hidden font-medium text-red-600">Jawaban wajib diisi.</span>
+                            <span data-submit-error role="alert" class="hidden font-medium text-red-600"></span>
                             <span class="ml-auto tabular-nums"><span data-submit-count>0</span>/5000 karakter</span>
+                        </div>
+                        <div class="mt-4">
+                            <p class="text-xs font-semibold text-slate-600">Lampiran Tugas <span class="font-normal text-slate-400">(Opsional)</span></p>
+                            <div data-submit-dropzone tabindex="0" role="button" aria-label="Pilih atau seret file hasil tugas" class="mt-1.5 cursor-pointer rounded-xl border-2 border-dashed border-sky-200 bg-slate-50/60 px-4 py-4 text-center outline-none transition hover:border-primary-50 hover:bg-blue-50/40 focus-visible:ring-2 focus-visible:ring-primary-50/30">
+                                <x-lucide-cloud-upload class="mx-auto h-6 w-6 text-primary-60" />
+                                <p class="mt-1 text-xs font-semibold text-slate-700">Klik atau seret file ke sini</p>
+                                <p class="mt-0.5 text-[11px] text-slate-500">PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPG/JPEG, PNG · Maks. 10 MB per file, 5 file</p>
+                            </div>
+                            <input data-submit-file-input class="sr-only" type="file" name="lampiran[]" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png">
+                            <div data-existing-files-wrap hidden class="mt-3 space-y-2">
+                                <p class="text-[11px] font-semibold text-slate-500">Lampiran sebelumnya</p>
+                                <div data-existing-files class="space-y-2"></div>
+                            </div>
+                            <div data-new-files-wrap hidden class="mt-3 space-y-2">
+                                <p class="text-[11px] font-semibold text-slate-500">File yang akan dikumpulkan</p>
+                                <div data-new-files class="space-y-2"></div>
+                            </div>
+                            <div class="mt-2 flex items-center justify-between gap-3 text-[11px] text-slate-400">
+                                <span data-submit-file-count>0 dari 5 file</span>
+                                <span data-submit-file-error role="alert" class="text-right font-medium text-red-600"></span>
+                            </div>
                         </div>
                     </div>
                     <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-white px-5 py-3.5">
@@ -846,7 +888,7 @@
                             </div>
                         </div>
                         <div data-materi-lampiran-pratinjau class="hidden overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                            <iframe data-materi-lampiran-frame title="Pratinjau lampiran materi" class="hidden h-[60vh] w-full bg-white"></iframe>
+                            <iframe data-materi-detail-frame data-materi-lampiran-frame title="Pratinjau lampiran materi" class="hidden h-[60vh] w-full bg-white"></iframe>
                             <img data-materi-lampiran-image alt="Pratinjau gambar lampiran materi" class="hidden max-h-[60vh] w-full object-contain">
                         </div>
                     </div>
@@ -859,6 +901,39 @@
 
         <script>
             (() => {
+                const key = '__saskansaDeadlineTimer';
+                if (window[key]) return;
+                const pad = (value) => String(value).padStart(2, '0');
+                const update = () => document.querySelectorAll('[data-deadline-countdown]').forEach((element) => {
+                    const deadline = Number(element.dataset.deadline) * 1000;
+                    const now = Date.now();
+                    const delta = Math.trunc((deadline - now) / 1000);
+                    let seconds = Math.abs(delta);
+                    const days = Math.floor(seconds / 86400);
+                    seconds %= 86400;
+                    const time = `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
+                    const late = delta < 0;
+                    const value = element.querySelector('[data-countdown-value]');
+                    if (value) value.textContent = `${late ? 'Terlambat ' : ''}${days ? `${days} hari ` : ''}${time}`;
+                    element.classList.toggle('text-rose-600', late);
+                    element.classList.toggle('text-amber-600', !late && deadline - now <= 86400000);
+                    element.classList.toggle('text-primary-60', !late && deadline - now > 86400000);
+                    element.classList.remove('text-slate-500');
+                });
+                update();
+                window[key] = window.setInterval(update, 1000);
+                window.addEventListener('pagehide', () => window.clearInterval(window[key]), { once: true });
+            })();
+        </script>
+        <script>
+            (() => {
+                let initAbort = null;
+
+                function initSiswaTugasMateri() {
+                    initAbort?.abort();
+                    initAbort = new AbortController();
+                    const signal = initAbort.signal;
+
                 const detailModal = document.getElementById('detail-tugas-modal');
                 const materiModal = document.getElementById('materi-detail-modal');
                 const submitModal = document.getElementById('pengumpulan-modal');
@@ -869,6 +944,15 @@
                 const jawaban = document.getElementById('pengumpulan-jawaban');
                 const charCount = form.querySelector('[data-submit-count]');
                 const inlineError = form.querySelector('[data-submit-error]');
+                const previousInfo = form.querySelector('[data-submit-prev-info]');
+                const dropzone = form.querySelector('[data-submit-dropzone]');
+                const fileInput = form.querySelector('[data-submit-file-input]');
+                const existingFilesWrap = form.querySelector('[data-existing-files-wrap]');
+                const existingFilesList = form.querySelector('[data-existing-files]');
+                const newFilesWrap = form.querySelector('[data-new-files-wrap]');
+                const newFilesList = form.querySelector('[data-new-files]');
+                const fileCount = form.querySelector('[data-submit-file-count]');
+                const fileError = form.querySelector('[data-submit-file-error]');
                 const detailCollect = detailModal.querySelector('[data-detail-collect]');
                 const detailLampiranDownload = detailModal.querySelector('[data-detail-lampiran-download]');
                 const detailLampiranDownloadText = detailModal.querySelector('[data-detail-lampiran-download-text]');
@@ -876,6 +960,10 @@
                 let lastFocused = null;
                 let detailTrigger = null;
                 let submitting = false;
+                let selectedFiles = [];
+                let previousFiles = [];
+                const removedFileIds = new Set();
+                const allowedExtensions = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png']);
 
                 const setText = (selector, value) => {
                     const element = document.querySelector(selector);
@@ -926,7 +1014,7 @@
                         detailLampiranDownload.disabled = false;
                         if (detailLampiranDownloadText) detailLampiranDownloadText.textContent = 'Download';
                     }
-                });
+                }, { signal });
 
                 const syncBodyLock = () => {
                     document.body.classList.toggle(
@@ -1070,6 +1158,8 @@
                         detailCollect.dataset.action = detail.action;
                         detailCollect.dataset.judul = detail.judul;
                         detailCollect.dataset.jawaban = detail.jawaban ?? '';
+                        detailCollect.dataset.waktu = detail.waktu_pengumpulan ?? '';
+                        detailCollect.dataset.lampiran = JSON.stringify(detail.lampiran_pengumpulan ?? []);
                         detailCollect.dataset.sudah = detail.sudah_dikumpulkan ? '1' : '0';
                         setText('[data-detail-collect-text]', detail.sudah_dikumpulkan ? 'Kumpulkan Ulang' : 'Kumpulkan Tugas');
                     } catch (error) {
@@ -1158,6 +1248,139 @@
                     submitClose.disabled = false;
                     jawaban.readOnly = false;
                     inlineError.classList.add('hidden');
+                    inlineError.textContent = '';
+                    previousInfo.hidden = true;
+                    previousInfo.textContent = '';
+                    fileError.textContent = '';
+                    selectedFiles = [];
+                    previousFiles = [];
+                    removedFileIds.clear();
+                    fileInput.value = '';
+                    existingFilesList.replaceChildren();
+                    newFilesList.replaceChildren();
+                    existingFilesWrap.hidden = true;
+                    newFilesWrap.hidden = true;
+                    syncSubmitFileCount();
+                };
+
+                const selectedPreviousFiles = () => previousFiles.filter((file) => !removedFileIds.has(Number(file.id)));
+
+                const syncSubmitFileCount = () => {
+                    const jumlahFile = selectedPreviousFiles().length + selectedFiles.length;
+                    fileCount.textContent = `${jumlahFile} dari 5 file`;
+                    if (jumlahFile > 0) {
+                        inlineError.classList.add('hidden');
+                        inlineError.textContent = '';
+                    }
+                    const hiddenInputs = form.querySelectorAll('input[name="hapus_lampiran[]"]');
+                    hiddenInputs.forEach((input) => input.remove());
+                    removedFileIds.forEach((id) => {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = 'hapus_lampiran[]';
+                        input.value = String(id);
+                        form.appendChild(input);
+                    });
+                };
+
+                const renderPreviousFiles = () => {
+                    existingFilesList.replaceChildren();
+                    existingFilesWrap.hidden = previousFiles.length === 0;
+                    previousFiles.forEach((file) => {
+                        const row = document.createElement('div');
+                        row.className = 'flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5';
+                        const copy = document.createElement('div');
+                        copy.className = 'min-w-0 flex-1';
+                        const name = document.createElement('p');
+                        name.className = 'truncate text-xs font-semibold text-slate-700';
+                        name.textContent = file.nama || 'Lampiran sebelumnya';
+                        const meta = document.createElement('p');
+                        meta.className = 'mt-0.5 text-[11px] text-slate-500';
+                        meta.textContent = [file.format, file.ukuran].filter(Boolean).join(' · ') || 'File tersimpan';
+                        copy.append(name, meta);
+                        const remove = document.createElement('button');
+                        remove.type = 'button';
+                        remove.className = 'shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50';
+                        remove.textContent = removedFileIds.has(Number(file.id)) ? 'Dihapus' : 'Hapus';
+                        remove.setAttribute('aria-label', `Hapus lampiran ${file.nama || ''}`);
+                        remove.disabled = removedFileIds.has(Number(file.id));
+                        remove.addEventListener('click', () => {
+                            removedFileIds.add(Number(file.id));
+                            fileError.textContent = '';
+                            row.classList.add('opacity-50');
+                            remove.textContent = 'Dihapus';
+                            remove.disabled = true;
+                            syncSubmitFileCount();
+                        });
+                        row.append(copy, remove);
+                        if (removedFileIds.has(Number(file.id))) row.classList.add('opacity-50');
+                        existingFilesList.append(row);
+                    });
+                };
+
+                const syncFileInput = () => {
+                    const transfer = new DataTransfer();
+                    selectedFiles.forEach((file) => transfer.items.add(file));
+                    fileInput.files = transfer.files;
+                };
+
+                const setSelectedFiles = (files) => {
+                    const incoming = Array.from(files || []);
+                    const merged = [...selectedFiles];
+                    incoming.forEach((file) => {
+                        const ext = String(file.name.split('.').pop() || '').toLowerCase();
+                        if (!allowedExtensions.has(ext)) {
+                            fileError.textContent = 'Format file tidak didukung.';
+                            return;
+                        }
+                        if (file.size > 10 * 1024 * 1024) {
+                            fileError.textContent = `${file.name}: ukuran file maksimal 10 MB.`;
+                            return;
+                        }
+                        if (!merged.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) merged.push(file);
+                    });
+                    const max = 5 - selectedPreviousFiles().length;
+                    if (merged.length > max) {
+                        fileError.textContent = `Total lampiran maksimal 5 file. Anda masih dapat menambahkan ${max} file.`;
+                        selectedFiles = merged.slice(0, max);
+                    } else {
+                        selectedFiles = merged;
+                    }
+                    syncFileInput();
+                    renderNewFiles();
+                    syncSubmitFileCount();
+                };
+
+                const renderNewFiles = () => {
+                    newFilesList.replaceChildren();
+                    newFilesWrap.hidden = selectedFiles.length === 0;
+                    selectedFiles.forEach((file, index) => {
+                        const row = document.createElement('div');
+                        row.className = 'flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50/50 px-3 py-2.5';
+                        const copy = document.createElement('div');
+                        copy.className = 'min-w-0 flex-1';
+                        const name = document.createElement('p');
+                        name.className = 'truncate text-xs font-semibold text-slate-700';
+                        name.textContent = file.name;
+                        const meta = document.createElement('p');
+                        meta.className = 'mt-0.5 text-[11px] text-slate-500';
+                        meta.textContent = `${file.name.split('.').pop().toUpperCase()} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+                        copy.append(name, meta);
+                        const remove = document.createElement('button');
+                        remove.type = 'button';
+                        remove.className = 'shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50';
+                        remove.textContent = 'Hapus';
+                        remove.setAttribute('aria-label', `Hapus file ${file.name}`);
+                        remove.addEventListener('click', () => {
+                            selectedFiles.splice(index, 1);
+                            fileError.textContent = '';
+                            syncFileInput();
+                            renderNewFiles();
+                            syncSubmitFileCount();
+                        });
+                        row.append(copy, remove);
+                        newFilesList.append(row);
+                    });
                 };
 
                 const openSubmit = (source, trigger) => {
@@ -1173,8 +1396,20 @@
                     setText('[data-submit-info-text]', sudah
                         ? 'Pengumpulan sebelumnya akan diganti dengan jawaban ini. Nilai dan umpan balik Guru tetap tersimpan.'
                         : 'Jawaban yang Anda kirim akan disimpan sebagai pengumpulan tugas ini.');
+                    previousInfo.hidden = !sudah;
+                    previousInfo.textContent = sudah
+                        ? `Pengumpulan sebelumnya: ${source.dataset.waktu || 'Waktu tidak tersedia'}`
+                        : '';
 
                     jawaban.value = source.dataset.jawaban ?? '';
+                    try {
+                        previousFiles = JSON.parse(source.dataset.lampiran || '[]');
+                        if (!Array.isArray(previousFiles)) previousFiles = [];
+                    } catch (_) {
+                        previousFiles = [];
+                    }
+                    renderPreviousFiles();
+                    syncSubmitFileCount();
                     charCount.textContent = String(jawaban.value.length);
                     const change = window.saskansaChange?.bind(form, { save: '[data-submit-confirm]' });
                     change?.refresh();
@@ -1184,6 +1419,7 @@
                 };
 
                 // Tooltip untuk teks terpotong (muncul hanya saat terpotong, tidak terklip)
+                document.querySelectorAll('.tm-truncate-pop').forEach((el) => el.remove());
                 const tipPop = document.createElement('div');
                 tipPop.className = 'tm-truncate-pop';
                 tipPop.setAttribute('role', 'tooltip');
@@ -1240,9 +1476,9 @@
                 });
                 document.addEventListener('click', (e) => {
                     if (tipOwner && !tipOwner.contains(e.target)) hideTip(tipOwner);
-                });
-                window.addEventListener('resize', refreshTruncTips, { passive: true });
-                window.addEventListener('scroll', () => hideTip(tipOwner), { passive: true, capture: true });
+                }, { signal });
+                window.addEventListener('resize', refreshTruncTips, { passive: true, signal });
+                window.addEventListener('scroll', () => hideTip(tipOwner), { passive: true, capture: true, signal });
                 requestAnimationFrame(refreshTruncTips);
 
                 document.querySelectorAll('[data-detail-trigger]').forEach((button) => {
@@ -1260,14 +1496,14 @@
                 detailCollect.addEventListener('click', () => {
                     setOpen(detailModal, false);
                     openSubmit(detailCollect, detailTrigger ?? detailCollect);
-                });
+                }, { signal });
 
                 document.querySelectorAll('[data-tm-close]').forEach((button) => {
-                    button.addEventListener('click', () => closeModal(button.closest('[data-tm-modal]')));
+                    button.addEventListener('click', () => closeModal(button.closest('[data-tm-modal]')), { signal });
                 });
 
                 document.querySelectorAll('[data-tm-modal]').forEach((modal) => {
-                    modal.querySelector('[data-tm-backdrop]').addEventListener('click', () => closeModal(modal));
+                    modal.querySelector('[data-tm-backdrop]').addEventListener('click', () => closeModal(modal), { signal });
                 });
 
                 document.addEventListener('keydown', (event) => {
@@ -1275,12 +1511,36 @@
                     if (submitModal.dataset.open === 'true') closeModal(submitModal);
                     else if (materiModal.dataset.open === 'true') closeModal(materiModal);
                     else if (detailModal.dataset.open === 'true') closeModal(detailModal);
-                });
+                }, { signal });
 
                 jawaban.addEventListener('input', () => {
                     charCount.textContent = String(jawaban.value.length);
                     inlineError.classList.add('hidden');
-                });
+                }, { signal });
+
+                dropzone.addEventListener('click', () => fileInput.click(), { signal });
+                dropzone.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        fileInput.click();
+                    }
+                }, { signal });
+                fileInput.addEventListener('change', () => {
+                    fileError.textContent = '';
+                    setSelectedFiles(fileInput.files);
+                }, { signal });
+                ['dragenter', 'dragover'].forEach((name) => dropzone.addEventListener(name, (event) => {
+                    event.preventDefault();
+                    dropzone.classList.add('border-primary-50', 'bg-blue-50/70');
+                }, { signal }));
+                ['dragleave', 'dragend', 'drop'].forEach((name) => dropzone.addEventListener(name, (event) => {
+                    event.preventDefault();
+                    dropzone.classList.remove('border-primary-50', 'bg-blue-50/70');
+                    if (name === 'drop') {
+                        fileError.textContent = '';
+                        setSelectedFiles(event.dataTransfer?.files);
+                    }
+                }, { signal }));
 
                 form.addEventListener('submit', (event) => {
                     if (submitting) {
@@ -1288,10 +1548,11 @@
                         return;
                     }
 
-                    if (jawaban.value.trim() === '') {
+                    if (jawaban.value.trim() === '' && selectedPreviousFiles().length + selectedFiles.length === 0) {
                         event.preventDefault();
+                        inlineError.textContent = 'Isi catatan atau lampirkan minimal satu file.';
                         inlineError.classList.remove('hidden');
-                        jawaban.focus();
+                        if (jawaban.value.trim() === '') jawaban.focus();
                         return;
                     }
 
@@ -1300,6 +1561,18 @@
                     submitClose.disabled = true;
                     jawaban.readOnly = true;
                     submitText.textContent = 'Mengirim…';
+                }, { signal });
+                } // end initSiswaTugasMateri
+
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', initSiswaTugasMateri, { once: true });
+                } else {
+                    initSiswaTugasMateri();
+                }
+
+                document.addEventListener('saskansa:pagination:updated', (event) => {
+                    const region = event.detail?.region;
+                    if (region?.dataset?.paginationRegion === 'tugas-materi-siswa') initSiswaTugasMateri();
                 });
             })();
         </script>

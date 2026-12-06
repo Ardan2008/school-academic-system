@@ -4,6 +4,7 @@
 @section('subtitle', 'Dashboard Siswa')
 
 @section('content')
+    <x-ui.page-header-divider aria-hidden="true"></x-ui.page-header-divider>
     <x-dashboard.animations />
 
     <div id="jadwal-page" data-dashboard>
@@ -84,7 +85,7 @@
                     ['key' => 'total_jam', 'label' => 'Total Jam Pelajaran', 'icon' => 'lucide-clock', 'value' => $ringkasan['total_jam']],
                     ['key' => 'total_mapel', 'label' => 'Mata Pelajaran', 'icon' => 'lucide-book-open', 'value' => $ringkasan['total_mapel']],
                     ['key' => 'hari_aktif', 'label' => 'Hari Belajar', 'icon' => 'lucide-calendar-days', 'value' => $ringkasan['hari_aktif']],
-                    ['key' => 'jam_belajar', 'label' => 'Jam Belajar', 'icon' => 'lucide-timer', 'value' => $ringkasan['jam_belajar'] ?? '—'],
+                    ['key' => 'jam_belajar', 'label' => 'Jam Belajar', 'icon' => 'lucide-timer', 'value' => $ringkasan['jam_belajar'], 'catatan' => $ringkasan['keterangan_jam_belajar'] ?? null],
                 ];
             @endphp
 
@@ -101,6 +102,7 @@
                         :tone="$statPill"
                         :accent="$statAccent"
                         :stat-key="$stat['key']"
+                        :catatan="$stat['catatan'] ?? null"
                         :value-class="$stat['key'] === 'jam_belajar'
                             ? 'text-base leading-tight tracking-tight whitespace-nowrap sm:text-lg xl:text-lg'
                             : ''"

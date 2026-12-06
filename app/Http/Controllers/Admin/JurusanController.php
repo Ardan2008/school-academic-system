@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\XlsxExportService;
 use App\Support\PerbandinganData;
+use App\Support\ServerPagination;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -27,33 +29,44 @@ use Illuminate\View\View;
  */
 class JurusanController extends Controller
 {
-    public function index(): View
+    use ServerPagination;
+
+    public function index(Request $request): View
     {
-        $rows = $this->daftar();
+        $filters = $this->validatedFilter($request);
+        $jumlahKelas = $this->jumlahKelasPerJurusan();
+        $jumlahSiswa = $this->jumlahSiswaPerJurusan();
+
+        $paginator = $this->paginateServer($this->queryFilteredBuilder($filters), $request, 10);
+        $rows = $paginator->getCollection()->map(
+            fn (Jurusan $jurusan) => $this->baris($jurusan, $jumlahKelas, $jumlahSiswa)
+        )->values();
+
+        $global = Jurusan::query();
 
         $stats = [
             [
                 'key' => 'total',
                 'label' => 'Total Jurusan',
-                'value' => $rows->count(),
+                'value' => (clone $global)->count(),
                 'icon' => 'lucide-layers',
             ],
             [
                 'key' => 'aktif',
                 'label' => 'Jurusan Aktif',
-                'value' => $rows->where('status', 'aktif')->count(),
+                'value' => (clone $global)->where('status', 'aktif')->count(),
                 'icon' => 'lucide-badge-check',
             ],
             [
                 'key' => 'kelas',
                 'label' => 'Total Kelas',
-                'value' => (int) $rows->sum('jumlah_kelas'),
+                'value' => (int) $jumlahKelas->sum(),
                 'icon' => 'lucide-school',
             ],
             [
                 'key' => 'siswa',
                 'label' => 'Total Siswa',
-                'value' => (int) $rows->sum('jumlah_siswa'),
+                'value' => (int) $jumlahSiswa->sum(),
                 'icon' => 'lucide-graduation-cap',
             ],
         ];
@@ -72,11 +85,15 @@ class JurusanController extends Controller
                 ->map(fn (string $label, string $status) => ['nilai' => $status, 'teks' => $label])
                 ->values()
                 ->all(),
+            'filter_summary' => $this->filterSummary($filters, $jumlahKelas, $jumlahSiswa),
         ];
 
         return view('dashboard.admin.data-jurusan.index', [
             'stats' => $stats,
             'statTone' => $statTone,
+            'jurusan' => $rows,
+            'paginator' => $paginator,
+            'filters' => $filters,
             'jurusanData' => $jurusanData,
         ]);
     }
@@ -197,6 +214,110 @@ class JurusanController extends Controller
         $response->headers->set('X-Total-Jurusan', (string) $rows->count());
 
         return $response;
+    }
+
+    protected function queryFilteredBuilder(array $filter): Builder
+    {
+        $query = Jurusan::query()->orderBy('nama');
+
+        if ($filter['status'] !== null) {
+            $query->where('status', $filter['status']);
+        }
+
+        if ($filter['isi'] !== null) {
+            $namaDipakai = $this->namaJurusanDipakai();
+
+            if ($filter['isi'] === 'dipakai') {
+                $query->whereIn('nama', $namaDipakai);
+            } else {
+                $query->whereNotIn('nama', $namaDipakai);
+            }
+        }
+
+        if ($filter['q'] !== '') {
+            $like = '%'.addcslashes(mb_strtolower($filter['q']), '%_\\').'%';
+
+            $query->where(function (Builder $builder) use ($like): void {
+                $builder->whereRaw('LOWER(nama) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(status) LIKE ?', [$like]);
+            });
+        }
+
+        return $query;
+    }
+
+    protected function validatedFilter(Request $request): array
+    {
+        $status = $this->queryValue($request, 'status');
+        $isi = $this->queryValue($request, 'isi');
+
+        return [
+            'q' => $this->queryText($request, 'q', 'search'),
+            'status' => in_array($status, Jurusan::STATUSES, true) ? $status : null,
+            'isi' => in_array($isi, ['dipakai', 'kosong'], true) ? $isi : null,
+        ];
+    }
+
+    protected function queryText(Request $request, string $key, ?string $fallback = null): string
+    {
+        $value = $request->query($key);
+        if (($value === null || $value === '') && $fallback !== null) {
+            $value = $request->query($fallback);
+        }
+
+        return trim(is_scalar($value) ? (string) $value : '');
+    }
+
+    protected function queryValue(Request $request, string $key): ?string
+    {
+        $value = $request->query($key);
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
+    }
+
+    protected function namaJurusanDipakai(): array
+    {
+        return KelasRombel::query()
+            ->whereNotNull('jurusan')
+            ->where('jurusan', '!=', '')
+            ->distinct()
+            ->pluck('jurusan')
+            ->merge(User::query()
+                ->where('role', 'siswa')
+                ->whereNotNull('jurusan')
+                ->where('jurusan', '!=', '')
+                ->distinct()
+                ->pluck('jurusan'))
+            ->map(fn ($nama) => trim((string) $nama))
+            ->reject(fn (string $nama) => $nama === '')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    protected function filterSummary(array $filter, Collection $jumlahKelas, Collection $jumlahSiswa): array
+    {
+        $nama = $this->queryFilteredBuilder($filter)
+            ->get(['nama'])
+            ->pluck('nama')
+            ->map(fn ($item) => (string) $item);
+
+        $kelas = $nama->map(fn (string $item) => (int) ($jumlahKelas[$item] ?? 0));
+        $siswa = $nama->map(fn (string $item) => (int) ($jumlahSiswa[$item] ?? 0));
+
+        return [
+            'jurusan' => $nama->count(),
+            'kelas' => (int) $kelas->sum(),
+            'siswa' => (int) $siswa->sum(),
+            'kosong' => $nama->filter(function (string $item) use ($jumlahKelas, $jumlahSiswa): bool {
+                return (int) ($jumlahKelas[$item] ?? 0) + (int) ($jumlahSiswa[$item] ?? 0) === 0;
+            })->count(),
+        ];
     }
 
     /**

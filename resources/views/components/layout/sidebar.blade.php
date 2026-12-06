@@ -9,10 +9,12 @@
             ['label' => 'Data Guru', 'route' => 'dashboard.admin.data-guru.index', 'icon' => 'user-round'],
             ['label' => 'Data Siswa', 'route' => 'dashboard.admin.data-siswa.index', 'icon' => 'graduation-cap'],
             ['label' => 'Data Kelas', 'route' => 'dashboard.admin.data-kelas.index', 'icon' => 'school'],
+            ['label' => 'Data Ruangan', 'route' => 'dashboard.admin.data-ruangan.index', 'icon' => 'door-open'],
             ['label' => 'Data Jurusan', 'route' => 'dashboard.admin.data-jurusan.index', 'icon' => 'layers'],
             ['label' => 'Data Mata Pelajaran', 'route' => 'dashboard.admin.data-mata-pelajaran.index', 'icon' => 'book-open'],
             ['label' => 'Pengaturan Jam Belajar', 'route' => 'dashboard.admin.jam-belajar.index', 'icon' => 'clock'],
             ['label' => 'Jadwal Mengajar', 'route' => 'dashboard.admin.jadwal-mengajar.index', 'icon' => 'calendar-days'],
+            ['label' => 'Pengelolaan Jadwal Pelajaran', 'route' => 'dashboard.admin.pengelolaan-jadwal.index', 'icon' => 'calendar-range'],
             ['label' => 'Manajemen Akun', 'route' => 'dashboard.admin.manajemen-akun.index', 'icon' => 'key-round'],
             ['label' => 'Pengajuan Reset Password', 'route' => 'dashboard.admin.pengajuan-reset-password.index', 'icon' => 'inbox', 'badge' => 'passwordResetPending'],
             ['label' => 'Kendala Akun', 'route' => 'dashboard.admin.kendala-akun.index', 'icon' => 'life-buoy', 'badge' => 'itHelpBaru'],
@@ -47,12 +49,14 @@
             'dashboard.admin.data-guru.index',
             'dashboard.admin.data-siswa.index',
             'dashboard.admin.data-kelas.index',
+            'dashboard.admin.data-ruangan.index',
             'dashboard.admin.data-jurusan.index',
             'dashboard.admin.data-mata-pelajaran.index',
         ]],
         ['label' => 'Pengelolaan Akademik', 'items' => [
             'dashboard.admin.jam-belajar.index',
             'dashboard.admin.jadwal-mengajar.index',
+            'dashboard.admin.pengelolaan-jadwal.index',
         ]],
         ['label' => 'Manajemen Pengguna', 'items' => [
             'dashboard.admin.manajemen-akun.index',
@@ -166,7 +170,7 @@
             position: fixed;
             left: var(--sidebar-w, 16rem);
             top: 1.75rem;
-            z-index: 99999;
+            z-index: 60;
             transform: translate(-50%, -50%);
             transition: left .3s ease-in-out, background-color .15s ease-out, color .15s ease-out;
         }
@@ -326,7 +330,7 @@
                         @endphp
                         @if ($menu)
                             <a
-                                href="{{ route($menu['route']) }}"
+                                href="{{ route($menu['route']) }}" wire:navigate
                                 data-sidebar-link
                                 data-sidebar-tooltip="{{ $menu['label'] }}"
                                 @if ($isActive) aria-current="page" @endif
@@ -380,7 +384,7 @@
                                                 $badgeCount = isset($menu['badge']) ? ($badges[$menu['badge']] ?? 0) : 0;
                                             @endphp
                                             <a
-                                                href="{{ route($menu['route']) }}"
+                                                href="{{ route($menu['route']) }}" wire:navigate
                                                 data-sidebar-link
                                                 data-sidebar-tooltip="{{ $menu['label'] }}"
                                                 @if ($isActive) aria-current="page" @endif
@@ -422,7 +426,7 @@
                             : request()->routeIs(Str::beforeLast($menu['route'], '.index').'.*');
                     @endphp
                     <a
-                        href="{{ route($menu['route']) }}"
+                        href="{{ route($menu['route']) }}" wire:navigate
                         data-sidebar-link
                         data-sidebar-tooltip="{{ $menu['label'] }}"
                         @if ($isActive) aria-current="page" @endif
@@ -482,7 +486,7 @@
     aria-label="Tutup Sidebar"
     aria-pressed="false"
     aria-controls="app-sidebar"
-    class="z-[99999] hidden h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-blue-50 hover:text-primary-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60 lg:flex"
+    class="z-[60] hidden h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-blue-50 hover:text-primary-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-60 lg:flex"
 >
     <x-lucide-panel-left-close class="h-[18px] w-[18px]" data-collapse-icon="close" aria-hidden="true" />
     <x-lucide-panel-left-open class="h-[18px] w-[18px]" data-collapse-icon="open" aria-hidden="true" />
@@ -679,7 +683,7 @@
             flyout.style.top = `${Math.max(12, Math.min(rect.top - 8, window.innerHeight - 12 - (links.length * 44 + 30)))}px`;
             flyout.innerHTML = `
                 <p class="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">${group.dataset.groupKey.replaceAll('-', ' ')}</p>
-                ${links.map((l) => `<a href="${l.href}" ${l.current ? 'aria-current="page"' : ''} class="flex items-center gap-2 rounded-lg px-2 py-2 text-sm ${l.current ? 'bg-blue-50 font-bold text-primary-70' : 'font-medium text-[#0F3D73] hover:bg-blue-50/60'}"><span class="truncate">${l.label}</span></a>`).join('')}
+                ${links.map((l) => `<a href="${l.href}" wire:navigate ${l.current ? 'aria-current="page"' : ''} class="flex items-center gap-2 rounded-lg px-2 py-2 text-sm ${l.current ? 'bg-blue-50 font-bold text-primary-70' : 'font-medium text-[#0F3D73] hover:bg-blue-50/60'}"><span class="truncate">${l.label}</span></a>`).join('')}
             `;
             document.body.appendChild(flyout);
         };

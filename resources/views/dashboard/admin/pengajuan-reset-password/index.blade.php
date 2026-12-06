@@ -9,10 +9,7 @@
     @endif
 
     @if ($errors->any())
-        <div class="mb-5 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
-            <x-lucide-triangle-alert class="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-            <p class="text-sm font-medium text-red-800">{{ $errors->first() }}</p>
-        </div>
+        <div data-flash-error="{{ $errors->first() }}" class="hidden"></div>
     @endif
 
     {{-- Kartu Statistik --}}
@@ -89,6 +86,7 @@
     </div>
 
     {{-- Filter & Tab Bar --}}
+    <div data-pagination-region="pengajuan-reset">
     <div class="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 
@@ -101,6 +99,7 @@
                 ] as $key => $label)
                     <a
                         href="{{ route('dashboard.admin.pengajuan-reset-password.index', array_filter(['status' => $key, 'search' => $search, 'role' => $role])) }}"
+                        data-pagination-filter
                         @class([
                             'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition',
                             'bg-primary-60 text-white shadow-md shadow-primary-60/25' => $status === $key,
@@ -118,7 +117,7 @@
             </div>
 
             {{-- Form Pencarian dan Filter Role --}}
-            <form method="GET" action="{{ route('dashboard.admin.pengajuan-reset-password.index') }}"
+            <form method="GET" action="{{ route('dashboard.admin.pengajuan-reset-password.index') }}" data-pagination-filter
                   class="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center lg:max-w-xl lg:justify-end">
                 <input type="hidden" name="status" value="{{ $status }}">
 
@@ -136,7 +135,7 @@
                 <div class="flex items-center gap-2">
                     <select
                         name="role"
-                        onchange="this.form.submit()"
+                        onchange="this.form.requestSubmit()"
                         class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-primary-60"
                     >
                         <option value="">Semua Role</option>
@@ -156,6 +155,7 @@
                         <a
                             href="{{ route('dashboard.admin.pengajuan-reset-password.index', ['status' => $status]) }}"
                             title="Reset filter"
+                            data-pagination-filter
                             class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                         >
                             <x-lucide-rotate-ccw class="h-4 w-4" />
@@ -519,9 +519,20 @@
             @endforelse
         </div>
 
-        <div class="border-t border-slate-100 px-5 py-3">
-            {{ $requests->links() }}
+        <div class="border-t border-slate-100 px-5 py-3" data-pagination-native>
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p class="text-xs text-slate-500">
+                    Menampilkan {{ $requests->firstItem() }}–{{ $requests->lastItem() }}
+                    dari {{ $requests->total() }} pengajuan
+                </p>
+                @if ($requests->hasPages())
+                    <div class="flex flex-wrap items-center gap-1">
+                        {{ $requests->links() }}
+                    </div>
+                @endif
+            </div>
         </div>
+    </div>
     </div>
 
     {{-- Overlay proses --}}
@@ -590,9 +601,10 @@
             setTimeout(finish, 300);
         };
 
-        document.querySelectorAll('[data-approve]').forEach((button) => {
-            button.addEventListener('click', async (e) => {
-                e.preventDefault();
+        document.addEventListener('click', async (e) => {
+            const button = e.target.closest('[data-approve]');
+            if (!button) return;
+            e.preventDefault();
 
                 const name = button.dataset.name || 'pengguna';
                 const email = button.dataset.email || 'email akun';
@@ -632,6 +644,7 @@
 
                     await Swal.fire({
                         icon: 'success',
+                        saskansaTungguToast: true,
                         title: 'Pengajuan Disetujui',
                         text: data.message,
                         showConfirmButton: false,
@@ -650,12 +663,12 @@
                         confirmButtonText: 'Mengerti',
                     });
                 }
-            });
         });
 
-        document.querySelectorAll('[data-reject]').forEach((button) => {
-            button.addEventListener('click', async (e) => {
-                e.preventDefault();
+        document.addEventListener('click', async (e) => {
+            const button = e.target.closest('[data-reject]');
+            if (!button) return;
+            e.preventDefault();
 
                 const name = button.dataset.name || 'pemohon';
                 const id = button.dataset.identifier || '';
@@ -729,7 +742,6 @@
                         confirmButtonText: 'Mengerti',
                     });
                 }
-            });
         });
     });
 </script>

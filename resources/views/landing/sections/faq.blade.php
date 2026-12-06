@@ -557,6 +557,11 @@
                     <input type="text" id="faq-it-website" name="website" tabindex="-1" autocomplete="off">
                 </div>
 
+                <div class="min-w-0 overflow-x-auto sm:col-span-2" data-recaptcha-box>
+                    <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}" data-theme="light" data-size="normal"></div>
+                    <p data-recaptcha-error class="mt-2 hidden text-xs text-red-500"></p>
+                </div>
+
                 <button
                     type="submit"
                     data-faq-submit
@@ -893,7 +898,16 @@
                     [cfg.field]: itIdentifier.value.trim(),
                     email: itEmail.value.trim(),
                     pesan: itPesan.value.trim(),
+                    'g-recaptcha-response': window.grecaptcha?.getResponse(0) || '',
                 };
+
+                const captchaError = itForm.querySelector('[data-recaptcha-error]');
+                if (!payload['g-recaptcha-response']) {
+                    captchaError.textContent = 'Silakan selesaikan verifikasi keamanan terlebih dahulu.';
+                    captchaError.classList.remove('hidden');
+                    return;
+                }
+                captchaError.classList.add('hidden');
 
                 setItLoading(true);
 
@@ -912,6 +926,7 @@
                     const data = await res.json().catch(() => null);
 
                     if (!res.ok || !data || data.status !== 'success') {
+                        window.grecaptcha?.reset(0);
                         if (data?.errors) {
                             // Server membalas error NIP/NIS memakai nama kolom
                             // aslinya, jadi diterjemahkan ke field "identifier".
@@ -940,6 +955,7 @@
                     }
 
                     itSuccessText.textContent = data.message;
+                    window.grecaptcha?.reset(0);
                     closeItModal(itModal);
                     openItModal(itSuccess);
                 } catch (e) {
@@ -959,3 +975,7 @@
     </script>
 
 </section>
+
+@once
+    <script src="https://www.google.com/recaptcha/api.js?hl=id" async defer></script>
+@endonce

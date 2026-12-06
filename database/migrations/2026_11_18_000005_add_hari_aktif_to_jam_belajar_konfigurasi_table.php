@@ -27,10 +27,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        if (Schema::hasColumn('jam_belajar_konfigurasi', 'hari_aktif')) {
-            Schema::table('jam_belajar_konfigurasi', function (Blueprint $table): void {
-                $table->dropColumn('hari_aktif');
-            });
-        }
+        // Keep Admin-managed active-day settings on rollback.
     }
 };

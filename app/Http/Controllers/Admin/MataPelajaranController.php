@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\XlsxExportService;
 use App\Support\PerbandinganData;
+use App\Support\ServerPagination;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -31,33 +33,44 @@ use Illuminate\View\View;
  */
 class MataPelajaranController extends Controller
 {
-    public function index(): View
+    use ServerPagination;
+
+    public function index(Request $request): View
     {
-        $rows = $this->daftar();
+        $filters = $this->validatedFilter($request);
+        $pengampu = $this->pengampuPerMapel();
+        $idAkademik = $this->idDipakaiAkademik();
+
+        $paginator = $this->paginateServer($this->queryFilteredBuilder($filters), $request, 10);
+        $rows = $paginator->getCollection()->map(
+            fn (MataPelajaran $mapel) => $this->baris($mapel, $pengampu, $idAkademik)
+        )->values();
+
+        $global = MataPelajaran::query();
 
         $stats = [
             [
                 'key' => 'total',
                 'label' => 'Total Mapel',
-                'value' => $rows->count(),
+                'value' => (clone $global)->count(),
                 'icon' => 'lucide-book-open',
             ],
             [
                 'key' => 'dipakai',
                 'label' => 'Mapel Dipakai',
-                'value' => $rows->where('dipakai', true)->count(),
+                'value' => $this->queryFilteredBuilder(['q' => '', 'isi' => 'dipakai'])->count(),
                 'icon' => 'lucide-users',
             ],
             [
                 'key' => 'kosong',
                 'label' => 'Mapel Belum Dipakai',
-                'value' => $rows->where('dipakai', false)->count(),
+                'value' => $this->queryFilteredBuilder(['q' => '', 'isi' => 'kosong'])->count(),
                 'icon' => 'lucide-hourglass',
             ],
             [
                 'key' => 'pengampu',
                 'label' => 'Total Pengampu',
-                'value' => (int) $rows->sum('jumlah_pengampu'),
+                'value' => (int) $pengampu->sum(),
                 'icon' => 'lucide-user-check',
             ],
         ];
@@ -72,11 +85,15 @@ class MataPelajaranController extends Controller
 
         $mapelData = [
             'mapel' => $rows,
+            'filter_summary' => $this->filterSummary($filters, $pengampu, $idAkademik),
         ];
 
         return view('dashboard.admin.data-mata-pelajaran.index', [
             'stats' => $stats,
             'statTone' => $statTone,
+            'mapel' => $rows,
+            'paginator' => $paginator,
+            'filters' => $filters,
             'mapelData' => $mapelData,
         ]);
     }
@@ -205,6 +222,98 @@ class MataPelajaranController extends Controller
         $response->headers->set('X-Total-Mapel', (string) $rows->count());
 
         return $response;
+    }
+
+    protected function queryFilteredBuilder(array $filter): Builder
+    {
+        $query = MataPelajaran::query()->orderBy('nama');
+
+        if ($filter['isi'] !== null) {
+            $namaDipakai = $this->namaMapelDipakai();
+            $idAkademik = $this->idDipakaiAkademik();
+
+            if ($filter['isi'] === 'dipakai') {
+                $query->where(function (Builder $builder) use ($namaDipakai, $idAkademik): void {
+                    $builder->whereIn('nama', $namaDipakai)
+                        ->orWhereIn('id', $idAkademik);
+                });
+            } else {
+                $query->whereNotIn('nama', $namaDipakai)
+                    ->whereNotIn('id', $idAkademik);
+            }
+        }
+
+        if ($filter['q'] !== '') {
+            $like = '%'.addcslashes(mb_strtolower($filter['q']), '%_\\').'%';
+
+            $query->where(function (Builder $builder) use ($like): void {
+                $builder->whereRaw('LOWER(nama) LIKE ?', [$like])
+                    ->orWhereRaw("LOWER(COALESCE(kode, '')) LIKE ?", [$like]);
+            });
+        }
+
+        return $query;
+    }
+
+    protected function validatedFilter(Request $request): array
+    {
+        $isi = $this->queryValue($request, 'isi');
+
+        return [
+            'q' => $this->queryText($request, 'q', 'search'),
+            'isi' => in_array($isi, ['dipakai', 'kosong'], true) ? $isi : null,
+        ];
+    }
+
+    protected function queryText(Request $request, string $key, ?string $fallback = null): string
+    {
+        $value = $request->query($key);
+        if (($value === null || $value === '') && $fallback !== null) {
+            $value = $request->query($fallback);
+        }
+
+        return trim(is_scalar($value) ? (string) $value : '');
+    }
+
+    protected function queryValue(Request $request, string $key): ?string
+    {
+        $value = $request->query($key);
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
+    }
+
+    protected function namaMapelDipakai(): array
+    {
+        return $this->pengampuPerMapel()
+            ->keys()
+            ->map(fn ($nama) => trim((string) $nama))
+            ->reject(fn (string $nama) => $nama === '')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    protected function filterSummary(array $filter, Collection $pengampu, array $idAkademik): array
+    {
+        $baris = $this->queryFilteredBuilder($filter)
+            ->get(['id', 'nama']);
+
+        $jumlah = $baris->map(fn (MataPelajaran $mapel) => (int) ($pengampu[$mapel->nama] ?? 0));
+        $kosong = $baris->filter(function (MataPelajaran $mapel) use ($pengampu, $idAkademik): bool {
+            return (int) ($pengampu[$mapel->nama] ?? 0) === 0
+                && ! in_array((int) $mapel->id, $idAkademik, true);
+        })->count();
+
+        return [
+            'mapel' => $baris->count(),
+            'pengampu' => (int) $jumlah->sum(),
+            'kosong' => $kosong,
+        ];
     }
 
     /**

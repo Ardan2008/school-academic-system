@@ -69,80 +69,72 @@ class LoginLockoutTest extends TestCase
         $this->assertNull($record->locked_until);
     }
 
-    public function test_lockout_starts_on_fifth_attempt_with_progressive_durations(): void
+    protected function failLogin(): void
     {
-        $this->guru();
-
-        Carbon::setTestNow(Carbon::create(2026, 1, 1, 8, 0, 0));
-
-        $key = $this->key('guru', 'GP-1000');
-
-        // Kegagalan ke-1 sampai ke-4: hanya dicatat, tanpa penguncian.
-        for ($i = 1; $i <= 4; $i++) {
-            $this->post(route('login.store'), [
-                'role' => 'guru',
-                'nip' => 'GP-1000',
-                'password' => 'salah',
-            ])->assertSessionHasErrors('nip');
-
-            $record = LoginAttempt::where('email', $key)->first();
-
-            $this->assertSame($i, $record->attempts);
-            $this->assertNull($record->locked_until);
-            $this->assertNull(LoginLockout::remaining($key));
-        }
-
-        // Kegagalan ke-5 ke atas: terkunci dengan durasi bertahap.
-        $durations = [30, 60, 120, 300, 600];
-
-        foreach ($durations as $i => $duration) {
-            $attempts = $i + 5;
-            $now = now();
-
-            $this->post(route('login.store'), [
-                'role' => 'guru',
-                'nip' => 'GP-1000',
-                'password' => 'salah',
-            ])->assertSessionHasErrors('nip');
-
-            $record = LoginAttempt::where('email', $key)->first();
-
-            $this->assertSame($attempts, $record->attempts);
-            $this->assertSame(
-                $now->copy()->addSeconds($duration)->timestamp,
-                $record->locked_until->timestamp
-            );
-
-            // lewati masa lockout sebelum percobaan berikutnya
-            Carbon::setTestNow($now->addSeconds($duration + 5));
-        }
-    }
-
-    public function test_lockout_duration_keeps_doubling_after_ninth_attempt(): void
-    {
-        $this->guru();
-
-        Carbon::setTestNow(Carbon::create(2026, 1, 1, 8, 0, 0));
-
-        $key = $this->key('guru', 'GP-1000');
-
-        // sembilan kegagalan sebelumnya, dan lockout sudah berakhir
-        LoginAttempt::create([
-            'email' => $key,
-            'attempts' => 9,
-            'locked_until' => now()->subSecond(1),
-        ]);
+        cache()->flush();
 
         $this->post(route('login.store'), [
             'role' => 'guru',
             'nip' => 'GP-1000',
             'password' => 'salah',
         ])->assertSessionHasErrors('nip');
+    }
+
+    public function test_each_window_allows_five_failures_before_lockout(): void
+    {
+        $this->guru();
+
+        Carbon::setTestNow(Carbon::create(2026, 1, 1, 8, 0, 0));
+
+        $key = $this->key('guru', 'GP-1000');
+
+        foreach ([30, 60, 120, 300, 600] as $level => $duration) {
+            $base = $level * LoginLockout::CYCLE_SIZE;
+
+            for ($i = 1; $i <= LoginLockout::THRESHOLD; $i++) {
+                $this->failLogin();
+
+                $record = LoginAttempt::where('email', $key)->first();
+
+                $this->assertSame($base + $i, $record->attempts);
+                $this->assertNull($record->locked_until);
+                $this->assertNull(LoginLockout::remaining($key));
+            }
+
+            $now = now();
+            $this->failLogin();
+
+            $record = LoginAttempt::where('email', $key)->first();
+
+            $this->assertSame($base + LoginLockout::CYCLE_SIZE, $record->attempts);
+            $this->assertSame(
+                $now->copy()->addSeconds($duration)->timestamp,
+                $record->locked_until->timestamp
+            );
+
+            Carbon::setTestNow($now->copy()->addSeconds($duration + 5));
+        }
+    }
+
+    public function test_lockout_duration_keeps_doubling_after_fifth_window(): void
+    {
+        $this->guru();
+
+        Carbon::setTestNow(Carbon::create(2026, 1, 1, 8, 0, 0));
+
+        $key = $this->key('guru', 'GP-1000');
+
+        LoginAttempt::create([
+            'email' => $key,
+            'attempts' => 35,
+            'locked_until' => now()->subSecond(1),
+        ]);
+
+        $this->failLogin();
 
         $record = LoginAttempt::where('email', $key)->first();
 
-        // kegagalan ke-10 => 600 * 2^(10-9) = 1200 detik (20 menit)
-        $this->assertSame(10, $record->attempts);
+        $this->assertSame(36, $record->attempts);
         $this->assertEquals(1200, $record->locked_until->diffInSeconds(now(), true));
     }
 
@@ -154,7 +146,7 @@ class LoginLockoutTest extends TestCase
 
         LoginAttempt::create([
             'email' => $this->key('guru', 'GP-1000'),
-            'attempts' => 5,
+            'attempts' => 6,
             'locked_until' => now()->addSeconds(60),
         ]);
 
@@ -166,14 +158,14 @@ class LoginLockoutTest extends TestCase
             ])
             ->assertStatus(429)
             ->assertJsonPath('data.retry_after', 60)
-            ->assertJsonPath('data.attempts', 5)
+            ->assertJsonPath('data.attempts', 6)
             ->assertJsonPath('data.field', 'nip')
             ->assertJsonStructure(['status', 'message', 'data' => ['field', 'lock_key', 'attempts', 'retry_after']]);
 
         $this->assertGuest();
 
         // attempts tidak bertambah saat masih terkunci
-        $this->assertSame(5, LoginAttempt::where('email', $this->key('guru', 'GP-1000'))->first()->attempts);
+        $this->assertSame(6, LoginAttempt::where('email', $this->key('guru', 'GP-1000'))->first()->attempts);
     }
 
     public function test_successful_login_resets_all_attempts(): void
@@ -184,7 +176,7 @@ class LoginLockoutTest extends TestCase
 
         LoginAttempt::create([
             'email' => $key,
-            'attempts' => 4,
+            'attempts' => 11,
             'locked_until' => null,
         ]);
 
@@ -205,7 +197,7 @@ class LoginLockoutTest extends TestCase
 
         LoginAttempt::create([
             'email' => $this->key('guru', 'GP-1000'),
-            'attempts' => 5,
+            'attempts' => 6,
             'locked_until' => now()->addSeconds(30),
         ]);
 
@@ -229,7 +221,7 @@ class LoginLockoutTest extends TestCase
             'password' => 'benar123',
         ]);
 
-        for ($i = 1; $i <= 4; $i++) {
+        for ($i = 1; $i <= LoginLockout::THRESHOLD; $i++) {
             $this->postJson(route('auth.login'), [
                 'email' => 'target@example.com',
                 'password' => 'salah',
@@ -239,19 +231,20 @@ class LoginLockoutTest extends TestCase
                 ->assertJsonMissingPath('data');
         }
 
-        $this->assertSame(4, LoginLockout::attempts('target@example.com'));
+        $this->assertSame(LoginLockout::THRESHOLD, LoginLockout::attempts('target@example.com'));
         $this->assertNull(LoginLockout::remaining('target@example.com'));
     }
 
-    public function test_api_login_returns_429_with_lockout_info_on_fifth_attempt(): void
+    public function test_api_login_returns_429_with_lockout_info_on_sixth_attempt(): void
     {
         User::factory()->admin()->create([
             'email' => 'target@example.com',
             'password' => 'benar123',
         ]);
 
-        for ($i = 1; $i <= 4; $i++) {
-            $this->postJson(route('auth.login'), ['email' => 'target@example.com', 'password' => 'salah']);
+        for ($i = 1; $i <= LoginLockout::THRESHOLD; $i++) {
+            $this->postJson(route('auth.login'), ['email' => 'target@example.com', 'password' => 'salah'])
+                ->assertStatus(401);
         }
 
         $this->postJson(route('auth.login'), [
@@ -260,12 +253,12 @@ class LoginLockoutTest extends TestCase
         ])
             ->assertStatus(429)
             ->assertJsonPath('message', 'Email atau password salah')
-            ->assertJsonPath('data.attempts', 5)
+            ->assertJsonPath('data.attempts', LoginLockout::CYCLE_SIZE)
             ->assertJsonPath('data.retry_after', 30);
 
         $this->assertDatabaseHas('login_attempts', [
             'email' => 'target@example.com',
-            'attempts' => 5,
+            'attempts' => LoginLockout::CYCLE_SIZE,
         ]);
     }
 

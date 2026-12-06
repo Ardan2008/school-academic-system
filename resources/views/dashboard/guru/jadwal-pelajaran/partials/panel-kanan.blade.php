@@ -1,4 +1,5 @@
 @php
+    $admin = ($mode ?? 'guru') === 'admin';
     $namaJurusanPenuh = [
         'RPL' => 'Rekayasa Perangkat Lunak',
         'TKJ' => 'Teknik Komputer Jaringan',
@@ -71,9 +72,12 @@
     ], fn ($nilai) => $nilai !== null && $nilai !== ''));
 @endphp
 
-<div class="jg-side-grid">
-    @if (($mode ?? 'guru') === 'admin')
-        @include('dashboard.admin.jadwal-mengajar.partials.ringkasan-hari-ini')
+<div class="jg-side-grid {{ $admin ? 'jg-side-grid-admin' : '' }}">
+    @if ($admin)
+        @include('dashboard.admin.jadwal-mengajar.partials.ringkasan-hari-ini', [
+            'sudutPandang' => $sudutPandang ?? 'guru',
+            'tampilkanDistribusi' => $tampilkanDistribusi ?? true,
+        ])
     @else
     <section class="jg-live-card p-4 sm:p-5" data-live-card>
         <span class="inline-flex items-center gap-2 rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold" data-live-status>
@@ -147,7 +151,7 @@
     </section>
     @endif
 
-    <section class="jg-card p-4 sm:p-5">
+    <section class="jg-card {{ $admin ? 'jg-agenda-padat p-3.5 sm:p-4' : 'p-4 sm:p-5' }}">
         <div class="flex min-w-0 items-start justify-between gap-2">
             <div class="min-w-0">
                 <h3 class="text-sm font-bold jg-title">Agenda hari ini</h3>
@@ -159,11 +163,11 @@
         </div>
 
         @if ($itemsHariIni->isEmpty())
-            <p class="mt-4 rounded-xl border border-dashed border-[var(--jg-line)] px-3 py-6 text-center text-xs jg-muted">
+            <p class="{{ $admin ? 'mt-3 py-5' : 'mt-4 py-6' }} rounded-xl border border-dashed border-[var(--jg-line)] px-3 text-center text-xs jg-muted">
                 Belum ada agenda untuk hari ini.
             </p>
         @else
-            <div class="jg-agenda-list mt-3" data-agenda-list data-many="{{ $itemsHariIni->count() >= 7 ? '1' : '0' }}">
+            <div class="jg-agenda-list {{ $admin ? 'mt-2.5' : 'mt-3' }}" data-agenda-list data-many="{{ $itemsHariIni->count() >= 7 ? '1' : '0' }}">
                 @foreach ($itemsHariIni as $itemAgenda)
                     @php
                         $live = $nowLabel >= $itemAgenda['mulai'] && $nowLabel <= $itemAgenda['selesai'];

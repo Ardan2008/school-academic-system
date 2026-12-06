@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\AktivitasFormatter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -86,6 +87,21 @@ class ActivityLog extends Model
     public static function labels(): array
     {
         return self::LABELS;
+    }
+
+    public function judulAktivitas(): string
+    {
+        return AktivitasFormatter::judul($this);
+    }
+
+    public function deskripsiAktivitas(): string
+    {
+        return AktivitasFormatter::deskripsi($this);
+    }
+
+    public function ikonAktivitas(): string
+    {
+        return AktivitasFormatter::ikon($this);
     }
 
     public function roleLabel(): string

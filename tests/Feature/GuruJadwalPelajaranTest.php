@@ -84,6 +84,7 @@ class GuruJadwalPelajaranTest extends TestCase
             'mata_pelajaran_id' => $mapel->id,
             'guru_id' => $guru->id,
             'ruang' => $ruang,
+            'status' => JadwalPelajaran::STATUS_PUBLISHED,
         ]);
     }
 
@@ -106,6 +107,42 @@ class GuruJadwalPelajaranTest extends TestCase
         $this->assertStringNotContainsString('data-edit-jadwal-trigger', $html);
         $this->assertStringNotContainsString('data-buka-penyesuaian', $html);
         $this->assertStringNotContainsString('Tambah Jadwal', $html);
+    }
+
+    public function test_toolbar_filter_guru_ringkas_dan_ikon_pencarian_tidak_bertumpuk(): void
+    {
+        $guru = $this->guru();
+        $this->siswa();
+        $this->jadwal($guru, 'Matematika');
+
+        $html = (string) $this->actingAs($guru, 'guru')
+            ->get(route('dashboard.guru.jadwal-pelajaran.index'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('jg-toolbar-filter flex flex-wrap items-center gap-2', $html);
+        $this->assertStringNotContainsString('Filter Kelas', $html);
+        $this->assertStringContainsString('placeholder="Cari kelas atau ruang"', $html);
+        $this->assertStringContainsString('jg-input jg-cari-daftar-guru w-full', $html);
+        $this->assertStringContainsString('jg-toolbar-hari w-full sm:w-36', $html);
+        $this->assertStringContainsString('jg-toolbar-kelas', $html);
+        $this->assertStringContainsString('Semua kelas', $html);
+        $this->assertStringContainsString('data-list-search', $html);
+        $this->assertStringContainsString('data-list-hari', $html);
+        $this->assertStringContainsString('data-list-kelas', $html);
+
+        $posisiStatus = strpos($html, 'data-list-filter="semua"');
+        $posisiCari = strpos($html, 'data-list-search');
+        $posisiHari = strpos($html, 'data-list-hari');
+        $posisiKelas = strpos($html, 'data-list-kelas');
+
+        $this->assertNotFalse($posisiStatus);
+        $this->assertNotFalse($posisiCari);
+        $this->assertNotFalse($posisiHari);
+        $this->assertNotFalse($posisiKelas);
+        $this->assertLessThan($posisiCari, $posisiStatus);
+        $this->assertLessThan($posisiHari, $posisiCari);
+        $this->assertLessThan($posisiKelas, $posisiHari);
     }
 
     public function test_rute_mutasi_guru_tidak_tersedia_dan_diblokir_backend(): void
@@ -147,7 +184,7 @@ class GuruJadwalPelajaranTest extends TestCase
             ->assertDontSee('R.202');
     }
 
-    public function test_filter_hari_hanya_menampilkan_hari_yang_dipilih(): void
+    public function test_filter_hari_memilih_hari_awal_tanpa_menghilangkan_jadwal_hari_lain(): void
     {
         $guru = $this->guru();
         $this->siswa();
@@ -158,9 +195,13 @@ class GuruJadwalPelajaranTest extends TestCase
             ->get(route('dashboard.guru.jadwal-pelajaran.index', ['hari' => 'Selasa']))
             ->assertOk()
             ->assertSee('Fisika')
+            ->assertSee('R.101')
             ->getContent();
 
         $this->assertStringContainsString('data-hari-awal="Selasa"', $html);
+        $this->assertStringContainsString('data-jadwal-chip', $html);
+        $this->assertStringContainsString('data-hari="Senin"', $html);
+        $this->assertStringContainsString('data-hari="Selasa"', $html);
     }
 
     public function test_guru_tanpa_jadwal_melihat_keterangan_belum_ada_jadwal(): void
@@ -215,34 +256,46 @@ class GuruJadwalPelajaranTest extends TestCase
 
     public function test_layout_samping_dan_agenda_mobile_terpakai(): void
     {
-        $guru = $this->guru();
-        $this->siswa();
-        $this->jadwal($guru, 'Matematika', JadwalPelajaran::hariIni() ?? 'Senin');
+        Carbon::setTestNow('2026-11-23 08:00:00');
 
-        $html = (string) $this->actingAs($guru, 'guru')
-            ->get(route('dashboard.guru.jadwal-pelajaran.index'))
-            ->assertOk()
-            ->getContent();
+        try {
+            $guru = $this->guru();
+            $this->siswa();
+            $this->jadwal($guru, 'Matematika', 'Senin');
 
-        $this->assertStringContainsString('jg-side-grid', $html);
-        $this->assertStringContainsString('Agenda hari ini', $html);
-        $this->assertStringContainsString('data-agenda-list', $html);
+            $html = (string) $this->actingAs($guru, 'guru')
+                ->get(route('dashboard.guru.jadwal-pelajaran.index'))
+                ->assertOk()
+                ->getContent();
+
+            $this->assertStringContainsString('jg-side-grid', $html);
+            $this->assertStringContainsString('Agenda hari ini', $html);
+            $this->assertStringContainsString('data-agenda-list', $html);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_mini_timeline_mengikuti_jadwal_berikutnya(): void
     {
-        $guru = $this->guru();
-        $this->siswa();
-        $this->jadwal($guru, 'Matematika', JadwalPelajaran::hariIni() ?? 'Senin');
+        Carbon::setTestNow('2026-11-23 06:00:00');
 
-        $html = (string) $this->actingAs($guru, 'guru')
-            ->get(route('dashboard.guru.jadwal-pelajaran.index'))
-            ->assertOk()
-            ->getContent();
+        try {
+            $guru = $this->guru();
+            $this->siswa();
+            $this->jadwal($guru, 'Matematika', 'Senin');
 
-        $this->assertStringContainsString('data-mini-timeline', $html);
-        $this->assertStringContainsString('data-timeline-now', $html);
-        $this->assertStringContainsString('data-live-sisa', $html);
+            $html = (string) $this->actingAs($guru, 'guru')
+                ->get(route('dashboard.guru.jadwal-pelajaran.index'))
+                ->assertOk()
+                ->getContent();
+
+            $this->assertStringContainsString('data-mini-timeline', $html);
+            $this->assertStringContainsString('data-timeline-now', $html);
+            $this->assertStringContainsString('data-live-sisa', $html);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_mini_timeline_tidak_tampil_tanpa_jadwal(): void
